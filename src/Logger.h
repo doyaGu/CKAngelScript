@@ -3,6 +3,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <string>
 
 #define LOG_TRACE(...) ::Logger::Get().Trace(__VA_ARGS__)
 #define LOG_DEBUG(...) ::Logger::Get().Debug(__VA_ARGS__)
@@ -24,6 +25,9 @@ typedef enum LogLevel {
 class Logger {
 public:
     static Logger &Get();
+    static std::string ResolvePath(const char *envOverride,
+                                   const char *baseDir,
+                                   const char *defaultFilename = "AngelScript.log");
 
     Logger(const Logger &rhs) = delete;
     Logger(Logger &&rhs) noexcept = delete;

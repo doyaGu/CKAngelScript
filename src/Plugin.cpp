@@ -1,9 +1,14 @@
 #include "CKAll.h"
 
-#if !CKAS_RUNTIME_SDL
+#if CKAS_RUNTIME_SDL
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
+#else
 #include <windows.h>
 #endif
 
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <new>
 #include <string>
@@ -20,6 +25,34 @@
 
 CKObjectDeclaration *FillBehaviorAngelScriptComponentDecl();
 
+static std::string GetDefaultLogBaseDirectory() {
+#if CKAS_RUNTIME_SDL
+    const char *basePath = SDL_GetBasePath();
+    if (basePath && basePath[0] != '\0') {
+        return std::string(basePath);
+    }
+    return {};
+#elif defined(_WIN32)
+    std::wstring modulePath(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD len = GetModuleFileNameW(nullptr, modulePath.data(), static_cast<DWORD>(modulePath.size()));
+        if (len == 0) {
+            return {};
+        }
+        if (len < modulePath.size()) {
+            modulePath.resize(len);
+            break;
+        }
+        modulePath.resize(modulePath.size() * 2);
+    }
+    const std::filesystem::path parent = std::filesystem::path(modulePath).parent_path();
+    const std::u8string u8 = parent.u8string();
+    return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
+#else
+    return {};
+#endif
+}
+
 static bool InitAngelScriptLogger() {
     static bool initialized = false;
     if (initialized) {
@@ -27,11 +60,38 @@ static bool InitAngelScriptLogger() {
     }
 
 #ifndef NDEBUG
-    initialized = Logger::Get().Init("AngelScript.log", LOG_LEVEL_DEBUG);
+    constexpr LogLevel level = LOG_LEVEL_DEBUG;
 #else
-    initialized = Logger::Get().Init("AngelScript.log", LOG_LEVEL_INFO);
+    constexpr LogLevel level = LOG_LEVEL_INFO;
 #endif
-    return initialized;
+
+    const char *envPath = std::getenv("CKAS_LOG_PATH");
+    if (envPath && envPath[0] != '\0') {
+        initialized = Logger::Get().Init(envPath, level);
+        return initialized;
+    }
+
+    const std::string baseDir = GetDefaultLogBaseDirectory();
+    if (!baseDir.empty()) {
+        const std::string candidate = Logger::ResolvePath(nullptr, baseDir.c_str(), "AngelScript.log");
+        initialized = Logger::Get().Init(candidate.c_str(), level);
+        if (initialized) {
+            return true;
+        }
+    }
+
+#if CKAS_RUNTIME_SDL
+    if (char *prefPath = SDL_GetPrefPath("Ballance", "CKAngelScript")) {
+        const std::string fallback = Logger::ResolvePath(nullptr, prefPath, "AngelScript.log");
+        SDL_free(prefPath);
+        initialized = Logger::Get().Init(fallback.c_str(), level);
+        if (initialized) {
+            return true;
+        }
+    }
+#endif
+
+    return false;
 }
 
 static void EnsurePrototypeHook() {

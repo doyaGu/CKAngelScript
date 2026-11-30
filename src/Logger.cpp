@@ -1,6 +1,25 @@
 #include "Logger.h"
 
 #include <ctime>
+#include <filesystem>
+#include <string_view>
+
+namespace {
+
+std::filesystem::path PathFromUtf8(const char *utf8) {
+    if (!utf8 || utf8[0] == '\0') {
+        return {};
+    }
+    const auto *begin = reinterpret_cast<const char8_t *>(utf8);
+    return std::filesystem::path(std::u8string_view(begin, std::char_traits<char>::length(utf8)));
+}
+
+std::string PathToUtf8(const std::filesystem::path &path) {
+    const std::u8string u8 = path.u8string();
+    return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
+}
+
+} // namespace
 
 struct LogInfo {
     va_list ap;
@@ -32,6 +51,21 @@ static void FileCallback(LogInfo &info) {
     fflush(fp);
 }
 
+std::string Logger::ResolvePath(const char *envOverride,
+                                const char *baseDir,
+                                const char *defaultFilename) {
+    if (envOverride && envOverride[0] != '\0') {
+        return std::string(envOverride);
+    }
+
+    const char *leaf = (defaultFilename && defaultFilename[0] != '\0') ? defaultFilename : "AngelScript.log";
+    if (baseDir && baseDir[0] != '\0') {
+        return PathToUtf8(PathFromUtf8(baseDir) / PathFromUtf8(leaf));
+    }
+
+    return std::string(leaf);
+}
+
 bool Logger::Init(const char *filename, LogLevel level) {
     if (!filename || filename[0] == '\0')
         return false;
@@ -41,7 +75,17 @@ bool Logger::Init(const char *filename, LogLevel level) {
         m_File = nullptr;
     }
 
-    FILE *fp = fopen(filename, "w");
+    const std::filesystem::path logPath = PathFromUtf8(filename);
+    if (logPath.has_parent_path()) {
+        std::error_code ec;
+        std::filesystem::create_directories(logPath.parent_path(), ec);
+    }
+
+#ifdef _WIN32
+    FILE *fp = _wfopen(logPath.c_str(), L"w");
+#else
+    FILE *fp = fopen(logPath.c_str(), "w");
+#endif
     if (!fp)
         return false;
 
