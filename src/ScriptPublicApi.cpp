@@ -51,6 +51,7 @@ extern "C" CKAS_API CKBOOL CKAngelScriptHasFeature(CKAS_FEATURE feature) {
         case CKAS_FEATURE_MODULE_REPLACE_TRANSACTION:
         case CKAS_FEATURE_MODULE_GRAPH:
         case CKAS_FEATURE_MODULE_FINGERPRINT:
+        case CKAS_FEATURE_GC_SUPPRESSION:
             return TRUE;
         default:
             return FALSE;
@@ -144,6 +145,20 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptBorrowEngine(CKAngelScript *angelSc
     return scriptManager
                ? scriptManager->BorrowEngine(outEngine, result)
                : StoreInvalidPublicHandleResult(result);
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptBeginGarbageCollectionSuppression(
+    CKAngelScript *angelScript, CKAngelScriptResult *result) {
+    auto *manager = FromPublicHandle(angelScript);
+    return manager ? manager->SetGarbageCollectionSuppression(true, result)
+                   : StoreInvalidPublicHandleResult(result);
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptEndGarbageCollectionSuppression(
+    CKAngelScript *angelScript, CKAngelScriptResult *result) {
+    auto *manager = FromPublicHandle(angelScript);
+    return manager ? manager->SetGarbageCollectionSuppression(false, result)
+                   : StoreInvalidPublicHandleResult(result);
 }
 
 extern "C" CKAS_API CKAS_STATUS CKAngelScriptBorrowActiveContext(CKAngelScript *angelScript,

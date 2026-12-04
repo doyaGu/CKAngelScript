@@ -26,7 +26,7 @@ if (!api.IsValid()) {
 
 The handle is owned by CKAngelScript. Do not allocate, delete, or cast it to CKAngelScript internals.
 
-Use `CKAngelScriptGetApiVersion()` and `CKAngelScriptHasFeature()` before consuming optional ABI surfaces from a soft loader. `CKAS_FEATURE` describes the binary API surface only; it does not mean the script engine is initialized or a module is loaded. Feature names are exact: module lifecycle, raw AngelScript access, function handles/execution/resume, object handles, object type namespace lookup, synchronous object method calls, typed arg/result helpers, stack traces, engine extensions, public struct initializers, status text, metadata reflection, script array access, active-context host exceptions, source-section loading, object handle argument writing, module imports, module bytecode, module replacement transactions, module graph diagnostics, and module fingerprints.
+Use `CKAngelScriptGetApiVersion()` and `CKAngelScriptHasFeature()` before consuming optional ABI surfaces from a soft loader. `CKAS_FEATURE` describes the binary API surface only; it does not mean the script engine is initialized or a module is loaded. Feature names are exact: module lifecycle, raw AngelScript access, function handles/execution/resume, object handles, object type namespace lookup, synchronous object method calls, typed arg/result helpers, stack traces, engine extensions, public struct initializers, status text, metadata reflection, script array access, active-context host exceptions, source-section loading, object handle argument writing, module imports, module bytecode, module replacement transactions, module graph diagnostics, module fingerprints, and garbage collection suppression.
 
 ## Optional Plugin Integration
 
@@ -68,6 +68,7 @@ Extension registration failures are returned through `CKAngelScriptResult` and n
 The public API deliberately separates borrowed AngelScript pointers from CKAngelScript handles:
 
 - `CKAngelScriptBorrowEngine`, `CKAngelScriptBorrowActiveContext`, `CKAngelScriptBorrowModule`, and `CKAngelScriptBorrowFunctionBy*` return borrowed `asIScript*` pointers through out parameters. CKAngelScript does not `AddRef` them. Callers must not release them.
+
 - `CKAngelScriptFunction` and `CKAngelScriptMethod` are symbol handles. They store owner, module/class identity, lookup key, and module generation. They do not retain `asIScriptFunction *` and do not block unload.
 - `CKAngelScriptObject` owns a live `asIScriptObject`. It blocks unload/replace of its module until released.
 - `CKAngelScriptExecution` owns runtime execution state. It blocks unload/replace of its module until released.
@@ -79,6 +80,25 @@ The public ABI enforces CKAngelScript's own engine, module, handle, execution, a
 All out pointer APIs clear the out pointer before validation and leave it null on failure.
 
 All public options and engine-extension structs must be zero-initialized and set `Size >= sizeof(the matching header struct)`. `Size == 0` or a truncated struct returns `CKAS_INVALIDARGUMENT`; larger sizes are accepted so future struct extensions can be ignored by older binaries.
+
+## Garbage collection during module preflight
+
+Check `CKAS_FEATURE_GC_SUPPRESSION` and resolve
+`CKAngelScriptBeginGarbageCollectionSuppression` and
+`CKAngelScriptEndGarbageCollectionSuppression` when loading CKAngelScript
+dynamically. Pair calls on the owning engine thread outside script execution.
+Scopes nest on the same engine and leave other engines independent. End of the
+outermost scope restores the previous automatic GC setting without running GC.
+
+This scope suppresses AngelScript automatic GC and CKAngelScript's own full
+and incremental collection passes, including the temporary module cleanup in
+source and bytecode load, import rebinding, and module unload. Use it for
+private, uninitialized modules. Defer global initialization separately while
+compiling and avoid replacement or unload of live modules during preflight.
+Immediate reference-count releases and destruction of initialized module
+globals still follow AngelScript semantics. Finish the scope before script
+execution or engine shutdown, and leave direct GC and automatic GC property
+changes outside the scope.
 
 ## Callback User Data Lifetime
 

@@ -3,6 +3,12 @@
 
 #include <angelscript.h>
 
+inline constexpr asPWORD kScriptGarbageCollectionSuppression = 0x434B4743u;
+
+inline bool IsScriptGarbageCollectionSuppressed(asIScriptEngine *engine) {
+    return engine && engine->GetUserData(kScriptGarbageCollectionSuppression);
+}
+
 class ScriptAutoGarbageCollectScope {
 public:
     ScriptAutoGarbageCollectScope(asIScriptEngine *engine, bool enabled)
@@ -30,13 +36,13 @@ private:
 };
 
 inline void ScriptRunBoundedGarbageCollection(asIScriptEngine *engine) {
-    if (engine) {
+    if (engine && !IsScriptGarbageCollectionSuppressed(engine)) {
         engine->GarbageCollect(asGC_ONE_STEP | asGC_DETECT_GARBAGE | asGC_DESTROY_GARBAGE, 1);
     }
 }
 
 inline void ScriptRunFullGarbageCollection(asIScriptEngine *engine) {
-    if (engine) {
+    if (engine && !IsScriptGarbageCollectionSuppressed(engine)) {
         engine->GarbageCollect(asGC_FULL_CYCLE | asGC_DETECT_GARBAGE | asGC_DESTROY_GARBAGE);
     }
 }

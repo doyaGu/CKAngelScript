@@ -87,7 +87,8 @@ typedef enum CKAS_FEATURE {
     CKAS_FEATURE_MODULE_BYTECODE = 22,
     CKAS_FEATURE_MODULE_REPLACE_TRANSACTION = 23,
     CKAS_FEATURE_MODULE_GRAPH = 24,
-    CKAS_FEATURE_MODULE_FINGERPRINT = 25
+    CKAS_FEATURE_MODULE_FINGERPRINT = 25,
+    CKAS_FEATURE_GC_SUPPRESSION = 26
 } CKAS_FEATURE;
 
 typedef enum CKAS_EXECUTIONSTATE {
@@ -804,6 +805,16 @@ CKAS_API const char *CKAngelScriptGetOptions(CKAngelScript *angelScript);
 CKAS_API CKAS_STATUS CKAngelScriptBorrowEngine(CKAngelScript *angelScript,
                                                asIScriptEngine **outEngine,
                                                CKAngelScriptResult *result);
+// Paired, nestable host-thread scope for compiling and discarding uninitialized
+// modules. Suppresses automatic engine GC and CKAS collection passes until the
+// outermost End, which restores the engine setting without collecting. Calls
+// must pair on the same live engine, outside script execution. Do not modify
+// the engine auto-GC property, collect directly, or shut down within the scope.
+// This does not suppress global initialization or synchronous object release.
+CKAS_API CKAS_STATUS CKAngelScriptBeginGarbageCollectionSuppression(
+    CKAngelScript *angelScript, CKAngelScriptResult *result);
+CKAS_API CKAS_STATUS CKAngelScriptEndGarbageCollectionSuppression(
+    CKAngelScript *angelScript, CKAngelScriptResult *result);
 CKAS_API CKAS_STATUS CKAngelScriptBorrowActiveContext(CKAngelScript *angelScript,
                                                       asIScriptContext **outContext,
                                                       CKAngelScriptResult *result);

@@ -2,6 +2,7 @@
 #define CK_SCRIPT_ENGINE_HOST_H
 
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <angelscript.h>
@@ -17,6 +18,7 @@ public:
     bool HasEngine() const;
     int Setup(ScriptManager &manager, CKContext *context);
     void ShutdownAndReleaseEngine();
+    CKAS_STATUS SetGarbageCollectionSuppression(bool begin, CKAngelScriptResult *result);
 
     asIScriptContext *RequestContext(ScriptManager &manager);
     void ReturnContext(ScriptManager &manager, asIScriptContext *context);
@@ -53,6 +55,9 @@ private:
     void RegisterStdAddons(asIScriptEngine *engine);
     void RegisterVirtools(asIScriptEngine *engine);
 
+    const std::thread::id m_HostThread = std::this_thread::get_id();
+    unsigned int m_GarbageCollectionSuppressionDepth = 0;
+    asPWORD m_PreviousAutomaticGarbageCollection = 0;
     asIScriptEngine *m_Engine = nullptr;
     std::vector<asIScriptContext *> m_ContextPool;
     std::vector<EngineExtensionRegistration> m_EngineExtensions;

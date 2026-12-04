@@ -92,6 +92,9 @@ public:
     asIScriptEngine *GetScriptEngine();
     const char *GetVersion();
     const char *GetOptions();
+    CKAS_STATUS SetGarbageCollectionSuppression(bool begin, CKAngelScriptResult *result) {
+        return m_EngineHost.SetGarbageCollectionSuppression(begin, result);
+    }
     CKAS_STATUS BorrowEngine(asIScriptEngine **outEngine, CKAngelScriptResult *result = nullptr);
 
     // Context

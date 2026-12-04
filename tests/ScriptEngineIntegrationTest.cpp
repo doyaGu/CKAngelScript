@@ -1,6 +1,7 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #if !CKAS_RUNTIME_SDL
@@ -26,6 +27,10 @@ constexpr int kComponentManifestParameter = 4;
 
 struct PublicApiSymbols {
     decltype(&CKGetAngelScript) GetAngelScript = nullptr;
+    decltype(&CKAngelScriptHasFeature) HasFeature = nullptr;
+    decltype(&CKAngelScriptBorrowEngine) BorrowEngine = nullptr;
+    decltype(&CKAngelScriptBeginGarbageCollectionSuppression) BeginGcSuppression = nullptr;
+    decltype(&CKAngelScriptEndGarbageCollectionSuppression) EndGcSuppression = nullptr;
     decltype(&CKAngelScriptInitResult) InitResult = nullptr;
     decltype(&CKAngelScriptInitLoadOptions) InitLoadOptions = nullptr;
     decltype(&CKAngelScriptInitFunctionOptions) InitFunctionOptions = nullptr;
@@ -71,6 +76,10 @@ struct PublicApiSymbols {
     }
 
         CKAS_RESOLVE_SYMBOL(GetAngelScript, CKGetAngelScript)
+        CKAS_RESOLVE_SYMBOL(HasFeature, CKAngelScriptHasFeature)
+        CKAS_RESOLVE_SYMBOL(BorrowEngine, CKAngelScriptBorrowEngine)
+        CKAS_RESOLVE_SYMBOL(BeginGcSuppression, CKAngelScriptBeginGarbageCollectionSuppression)
+        CKAS_RESOLVE_SYMBOL(EndGcSuppression, CKAngelScriptEndGarbageCollectionSuppression)
         CKAS_RESOLVE_SYMBOL(InitResult, CKAngelScriptInitResult)
         CKAS_RESOLVE_SYMBOL(InitLoadOptions, CKAngelScriptInitLoadOptions)
         CKAS_RESOLVE_SYMBOL(InitFunctionOptions, CKAngelScriptInitFunctionOptions)
@@ -93,6 +102,127 @@ struct PublicApiSymbols {
         return true;
     }
 };
+
+bool RunGarbageCollectionSuppressionProbe(CKContext *context, const char *pluginPath,
+                                         std::string &error) {
+    PublicApiSymbols api;
+    if (!api.Resolve(pluginPath, error))
+        return false;
+    auto fail = [&error](const char *message) {
+        error = message;
+        return false;
+    };
+    auto *manager = api.GetAngelScript(context);
+    asIScriptEngine *engine = nullptr;
+    if (!api.HasFeature(CKAS_FEATURE_GC_SUPPRESSION) ||
+        api.BorrowEngine(manager, &engine, nullptr) != CKAS_OK || !engine)
+        return fail("GC suppression feature failed to expose an engine.");
+
+    constexpr const char *liveSource = R"AS(
+class Cycle {
+    Cycle@ Link;
+    ~Cycle() { ++destroyed; }
+}
+int destroyed = 0;
+void MakeCycle() {
+    Cycle@ a = Cycle();
+    @a.Link = a;
+}
+)AS";
+    auto *live = engine->GetModule("__CKAS_LiveGcIntegration", asGM_ALWAYS_CREATE);
+    if (!live || live->AddScriptSection("live", liveSource) < 0 || live->Build() < 0)
+        return fail("Could not compile the live GC probe.");
+    auto *makeCycle = live->GetFunctionByDecl("void MakeCycle()");
+    auto *destroyed = static_cast<int *>(live->GetAddressOfGlobalVar(
+        live->GetGlobalVarIndexByName("destroyed")));
+    if (!makeCycle || !destroyed)
+        return fail("Could not reflect the live GC probe.");
+    const auto previousAuto = engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT);
+    const auto previousInit = engine->GetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD);
+    engine->SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, false);
+    auto *call = engine->RequestContext();
+    if (!call)
+        return fail("Could not request a context for the GC probe.");
+    const bool madeCycle = call->Prepare(makeCycle) >= 0 && call->Execute() == asEXECUTION_FINISHED;
+    call->Unprepare();
+    engine->ReturnContext(call);
+    engine->SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, true);
+    if (!madeCycle || *destroyed != 0)
+        return fail("Could not leave a pending garbage cycle in the live module.");
+
+    CKContext *peer = nullptr;
+    if (CKCreateContext(&peer, nullptr, 0, 0) != CK_OK || !peer)
+        return fail("Could not create a second engine for GC isolation.");
+    struct PeerContext {
+        CKContext *Context;
+        ~PeerContext() { CKCloseContext(Context); }
+    } closePeer{peer};
+    auto *peerManager = api.GetAngelScript(peer);
+    asIScriptEngine *peerEngine = nullptr;
+    if (api.BorrowEngine(peerManager, &peerEngine, nullptr) != CKAS_OK ||
+        !peerEngine || peerEngine == engine)
+        return fail("CKAS did not provide a distinct second engine.");
+
+    engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, false);
+    if (api.BeginGcSuppression(manager, nullptr) != CKAS_OK ||
+        api.BeginGcSuppression(manager, nullptr) != CKAS_OK ||
+        engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT) != 0)
+        return fail("Nested GC suppression failed to disable automatic collection.");
+    peerEngine->SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, true);
+    if (api.EndGcSuppression(peerManager, nullptr) != CKAS_INVALIDSTATE ||
+        peerEngine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT) == 0)
+        return fail("GC suppression leaked across engines.");
+    peerEngine->SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, false);
+    if (api.BeginGcSuppression(peerManager, nullptr) != CKAS_OK ||
+        api.EndGcSuppression(peerManager, nullptr) != CKAS_OK ||
+        peerEngine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT) != 0 ||
+        engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT) != 0)
+        return fail("The peer scope changed the previous GC setting or the first engine.");
+    CKAS_STATUS wrongThreadBegin = CKAS_OK;
+    CKAS_STATUS wrongThreadEnd = CKAS_OK;
+    std::thread worker([&] {
+        wrongThreadBegin = api.BeginGcSuppression(manager, nullptr);
+        wrongThreadEnd = api.EndGcSuppression(manager, nullptr);
+    });
+    worker.join();
+    if (wrongThreadBegin != CKAS_INVALIDSTATE || wrongThreadEnd != CKAS_INVALIDSTATE)
+        return fail("GC suppression accepted a wrong-thread operation.");
+
+    CKAngelScriptSourceSection section{};
+    section.Size = sizeof(section);
+    section.SectionName = "gc-preflight";
+    CKAngelScriptLoadOptions options{};
+    api.InitLoadOptions(&options);
+    options.ModuleName = "__CKAS_PreflightGcIntegration";
+    options.Sections = &section;
+    options.SectionCount = 1;
+    section.Code = "class Prepared {}";
+    section.CodeSize = std::strlen(section.Code);
+    if (api.LoadModule(manager, &options, nullptr) != CKAS_OK ||
+        api.UnloadModule(manager, options.ModuleName, nullptr) != CKAS_OK ||
+        *destroyed != 0)
+        return fail("Successful preflight load/unload collected unrelated garbage.");
+
+    if (api.EndGcSuppression(manager, nullptr) != CKAS_OK ||
+        engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT) != 0)
+        return fail("Inner GC scope end restored automatic collection too early.");
+    section.Code = "class Incomplete {";
+    section.CodeSize = std::strlen(section.Code);
+    if (api.LoadModule(manager, &options, nullptr) != CKAS_COMPILEERROR || *destroyed != 0)
+        return fail("Failed preflight compilation collected unrelated garbage.");
+
+    if (api.EndGcSuppression(manager, nullptr) != CKAS_OK ||
+        engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT) == 0 ||
+        api.EndGcSuppression(manager, nullptr) != CKAS_INVALIDSTATE || *destroyed != 0)
+        return fail("Outer GC scope end failed to restore automatic GC without collecting.");
+    engine->GarbageCollect(asGC_FULL_CYCLE | asGC_DETECT_GARBAGE | asGC_DESTROY_GARBAGE);
+    if (*destroyed != 1)
+        return fail("The pending script destructor did not run after normal GC resumed.");
+    engine->SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, previousAuto);
+    engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, previousInit);
+    live->Discard();
+    return true;
+}
 
 enum class ProbeEvent {
     Reset,
@@ -740,6 +870,12 @@ int main(int argc, char **argv) {
         CKCloseContext(context);
         CKShutdown();
         return Fail("Original CK2 did not retain the newly assigned current level.");
+    }
+    std::string gcProbeError;
+    if (!RunGarbageCollectionSuppressionProbe(context, argv[1], gcProbeError)) {
+        CKCloseContext(context);
+        CKShutdown();
+        return Fail(gcProbeError.c_str());
     }
     std::string resetProbeError;
     if (!RunSuspendedWaitResetProbe(context, argv[1], error, resetProbeError)) {

@@ -1,6 +1,7 @@
 #include "ScriptManager.h"
 
 #include <cassert>
+#include <limits>
 #include <string>
 
 #include <fmt/format.h>
@@ -15,6 +16,7 @@
 
 #include "Logger.h"
 #include "ScriptEngineHost.h"
+#include "ScriptAngelScriptGc.h"
 #include "ScriptAsync.h"
 #include "ScriptBehaviorBridge.h"
 #include "ScriptCK2.h"
@@ -70,9 +72,63 @@ bool ScriptEngineHost::HasEngine() const {
 void ScriptEngineHost::ShutdownAndReleaseEngine() {
     ReleaseContextPool();
     if (m_Engine) {
+        m_Engine->SetUserData(nullptr, kScriptGarbageCollectionSuppression);
+        m_GarbageCollectionSuppressionDepth = 0;
         m_Engine->ShutDownAndRelease();
         m_Engine = nullptr;
     }
+}
+
+CKAS_STATUS ScriptEngineHost::SetGarbageCollectionSuppression(bool begin,
+                                                             CKAngelScriptResult *result) {
+    using ScriptApiSupport::StoreStatelessPublicResult;
+    if (std::this_thread::get_id() != m_HostThread) {
+        return StoreStatelessPublicResult(result, CKAS_INVALIDSTATE, 0,
+                                          "Garbage collection suppression requires the engine host thread.");
+    }
+    if (!m_Engine) {
+        return StoreStatelessPublicResult(result, CKAS_NOTINITIALIZED, 0,
+                                          "AngelScript engine is not initialized.");
+    }
+    if (asGetActiveContext()) {
+        return StoreStatelessPublicResult(result, CKAS_INVALIDSTATE, 0,
+                                          "Garbage collection suppression cannot change during script execution.");
+    }
+
+    if (begin) {
+        if (m_GarbageCollectionSuppressionDepth == (std::numeric_limits<unsigned int>::max)()) {
+            return StoreStatelessPublicResult(result, CKAS_INVALIDSTATE, 0,
+                                              "Garbage collection suppression nesting limit reached.");
+        }
+        if (m_GarbageCollectionSuppressionDepth == 0) {
+            m_PreviousAutomaticGarbageCollection =
+                m_Engine->GetEngineProperty(asEP_AUTO_GARBAGE_COLLECT);
+            const int code = m_Engine->SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT, false);
+            if (code < 0) {
+                return StoreStatelessPublicResult(result, CKAS_EXECUTIONFAILED, code,
+                                                  "Cannot disable automatic garbage collection.");
+            }
+            m_Engine->SetUserData(this, kScriptGarbageCollectionSuppression);
+        }
+        ++m_GarbageCollectionSuppressionDepth;
+    } else {
+        if (m_GarbageCollectionSuppressionDepth == 0) {
+            return StoreStatelessPublicResult(result, CKAS_INVALIDSTATE, 0,
+                                              "Garbage collection suppression scope is not active.");
+        }
+        if (m_GarbageCollectionSuppressionDepth == 1) {
+            const int code = m_Engine->SetEngineProperty(asEP_AUTO_GARBAGE_COLLECT,
+                                                         m_PreviousAutomaticGarbageCollection);
+            if (code < 0) {
+                return StoreStatelessPublicResult(result, CKAS_EXECUTIONFAILED, code,
+                                                  "Cannot restore automatic garbage collection.");
+            }
+            m_Engine->SetUserData(nullptr, kScriptGarbageCollectionSuppression);
+        }
+        --m_GarbageCollectionSuppressionDepth;
+    }
+
+    return StoreStatelessPublicResult(result, CKAS_OK, 0, nullptr);
 }
 
 asIScriptContext *ScriptEngineHost::RequestContext(ScriptManager &manager) {
@@ -187,8 +243,9 @@ CKAS_STATUS ScriptEngineHost::UnregisterExtension(ScriptManager &manager,
 
                 std::string message;
                 int code = RemoveExtensionGroup(m_Engine, *it, message);
-                if (code == asCONFIG_GROUP_IS_IN_USE) {
-                    m_Engine->GarbageCollect(asGC_FULL_CYCLE | asGC_DESTROY_GARBAGE | asGC_DETECT_GARBAGE);
+                if (code == asCONFIG_GROUP_IS_IN_USE &&
+                    !IsScriptGarbageCollectionSuppressed(m_Engine)) {
+                    ScriptRunFullGarbageCollection(m_Engine);
                     message.clear();
                     code = RemoveExtensionGroup(m_Engine, *it, message);
                 }
