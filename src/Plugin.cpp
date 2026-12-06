@@ -29,7 +29,15 @@ static std::string GetDefaultLogBaseDirectory() {
 #if CKAS_RUNTIME_SDL
     const char *basePath = SDL_GetBasePath();
     if (basePath && basePath[0] != '\0') {
-        return std::string(basePath);
+        const std::string base(basePath);
+#if defined(__APPLE__)
+        // Writing into an app bundle breaks its signature; log to the
+        // per-user fallback instead.
+        if (base.find(".app/Contents/") != std::string::npos) {
+            return {};
+        }
+#endif
+        return base;
     }
     return {};
 #elif defined(_WIN32)
