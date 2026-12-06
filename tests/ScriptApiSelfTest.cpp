@@ -14,6 +14,7 @@
 #include "ScriptCache.h"
 #include "ScriptInvoker.h"
 #include "ScriptManager.h"
+#include "ScriptRuntimeMetadata.h"
 
 static int CkasSelfTestExtensionValue() {
     return 77;
@@ -3642,7 +3643,12 @@ bool RunScriptApiSelfTest(CKContext *context, std::string &error) {
     }
     api->UnloadModule(loadModuleName, nullptr);
 
-    const std::filesystem::path tempDir = std::filesystem::temp_directory_path();
+    const auto tempDir = std::filesystem::temp_directory_path() /
+        std::filesystem::u8path("__ckas_public_api_\xe6\x96\x87\xe4\xbb\xb6");
+    const auto genericUtf8 = [](const std::filesystem::path &path) {
+        const auto utf8 = path.generic_u8string();
+        return std::string(reinterpret_cast<const char *>(utf8.data()), utf8.size());
+    };
     const std::filesystem::path singleFile = tempDir / "__ckas_public_api_single.as";
     const std::filesystem::path singleIncludeFile = tempDir / "__ckas_public_api_single_include.as";
     const std::filesystem::path multiFileA = tempDir / "__ckas_public_api_multi_a.as";
@@ -3663,6 +3669,7 @@ bool RunScriptApiSelfTest(CKContext *context, std::string &error) {
         RemoveTextFile(multiFileB);
         std::filesystem::remove_all(packageIncludeRoot, ec);
         std::filesystem::remove_all(packageBoundaryContainer, ec);
+        std::filesystem::remove(tempDir, ec);
         RemoveTextFile(defaultFile);
     };
     std::error_code createPackageIncludeError;
@@ -3706,17 +3713,19 @@ bool RunScriptApiSelfTest(CKContext *context, std::string &error) {
     }
 
     constexpr const char *singleFileModuleName = "__CKAS_ManagerApiSingleFileLoadSelfTest";
-    const std::string singleFilePath = singleFile.string();
+    const std::string singleFilePath = ScriptRuntimeMetadata::PathString(singleFile);
     CKAngelScriptLoadOptions singleFileOptions =
         CKAngelScriptApi::LoadFileOptions(singleFileModuleName, singleFilePath.c_str(), CKAS_LOAD_REPLACEEXISTING);
-    if (api->LoadModule(singleFileOptions, &result) != CKAS_OK ||
+    if (!ExpectStatus(api->LoadModule(singleFileOptions, &result), CKAS_OK,
+                      "LoadModule with a Unicode file path", &result, error) ||
         api->BorrowFunctionByDecl(singleFileModuleName, "int __ckas_public_file_loaded()", &borrowedFunction, &result) != CKAS_OK) {
-        error = "CKAngelScript API self-test expected single-file LoadModule to expose its function.";
+        if (error.empty())
+            error = "CKAngelScript API self-test expected single-file LoadModule to expose its function.";
         cleanupLoadFiles();
         return false;
     }
-    const std::string singleFileSection = singleFile.generic_string();
-    const std::string singleIncludeFileSection = singleIncludeFile.generic_string();
+    const std::string singleFileSection = genericUtf8(singleFile);
+    const std::string singleIncludeFileSection = genericUtf8(singleIncludeFile);
     IncludeEdgeProbe fileIncludeEdgeProbe;
     fileIncludeEdgeProbe.ExpectedModuleName = singleFileModuleName;
     fileIncludeEdgeProbe.ExpectedFromSection = singleFileSection.c_str();
@@ -3751,7 +3760,7 @@ bool RunScriptApiSelfTest(CKContext *context, std::string &error) {
     api->UnloadModule(singleFileModuleName, nullptr);
 
     constexpr const char *packageIncludeModuleName = "__CKAS_ManagerApiPackageIncludeSelfTest";
-    const std::string packageIncludeMainPath = packageIncludeMain.string();
+    const std::string packageIncludeMainPath = ScriptRuntimeMetadata::PathString(packageIncludeMain);
     CKAngelScriptLoadOptions packageIncludeOptions =
         CKAngelScriptApi::LoadFileOptions(packageIncludeModuleName,
                                           packageIncludeMainPath.c_str(),
@@ -3772,8 +3781,8 @@ bool RunScriptApiSelfTest(CKContext *context, std::string &error) {
         return false;
     }
     IncludeEdgeProbe packageIncludeEdgeProbe;
-    const std::string packageIncludeMainSection = packageIncludeMain.generic_string();
-    const std::string packageIncludeHelperSection = packageIncludeHelper.generic_string();
+    const std::string packageIncludeMainSection = genericUtf8(packageIncludeMain);
+    const std::string packageIncludeHelperSection = genericUtf8(packageIncludeHelper);
     packageIncludeEdgeProbe.ExpectedModuleName = packageIncludeModuleName;
     packageIncludeEdgeProbe.ExpectedFromSection = packageIncludeMainSection.c_str();
     packageIncludeEdgeProbe.ExpectedToSection = packageIncludeHelperSection.c_str();
@@ -3791,7 +3800,7 @@ bool RunScriptApiSelfTest(CKContext *context, std::string &error) {
     api->UnloadModule(packageIncludeModuleName, nullptr);
 
     constexpr const char *packageBoundaryModuleName = "__CKAS_ManagerApiPackageBoundarySelfTest";
-    const std::string packageBoundaryMainPath = packageBoundaryMain.string();
+    const std::string packageBoundaryMainPath = ScriptRuntimeMetadata::PathString(packageBoundaryMain);
     CKAngelScriptLoadOptions packageBoundaryOptions =
         CKAngelScriptApi::LoadFileOptions(packageBoundaryModuleName,
                                           packageBoundaryMainPath.c_str(),
@@ -3805,8 +3814,8 @@ bool RunScriptApiSelfTest(CKContext *context, std::string &error) {
     api->UnloadModule(packageBoundaryModuleName, nullptr);
 
     constexpr const char *multiFileModuleName = "__CKAS_ManagerApiMultiFileLoadSelfTest";
-    const std::string multiFilePathA = multiFileA.string();
-    const std::string multiFilePathB = multiFileB.string();
+    const std::string multiFilePathA = ScriptRuntimeMetadata::PathString(multiFileA);
+    const std::string multiFilePathB = ScriptRuntimeMetadata::PathString(multiFileB);
     const char *multiFiles[] = { multiFilePathA.c_str(), multiFilePathB.c_str() };
     CKAngelScriptLoadOptions multiFileOptions =
         CKAngelScriptApi::LoadFilesOptions(multiFileModuleName, multiFiles, 2, CKAS_LOAD_REPLACEEXISTING);

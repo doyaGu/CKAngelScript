@@ -22,6 +22,11 @@ bool IsPackageRelativeInclude(const std::string &path) {
            path[0] != '.';
 }
 
+std::string GenericPathUtf8(const std::filesystem::path &path) {
+    const auto utf8 = path.generic_u8string();
+    return std::string(reinterpret_cast<const char *>(utf8.data()), utf8.size());
+}
+
 bool IsRegularFile(const std::filesystem::path &path) {
     std::error_code ec;
     return std::filesystem::is_regular_file(path, ec);
@@ -45,7 +50,7 @@ std::string MakeBuilderAbsolutePath(std::string path) {
         std::error_code ec;
         std::filesystem::path currentPath = std::filesystem::current_path(ec);
         if (!ec) {
-            path = (currentPath / path).generic_string();
+            path = GenericPathUtf8(currentPath / std::filesystem::u8path(path));
         }
     }
 
@@ -76,7 +81,7 @@ std::string ResolveAncestorIncludeName(const std::string &includeName,
 
     std::string base = from ? from : "";
     std::replace(base.begin(), base.end(), '\\', '/');
-    std::filesystem::path basePath = base;
+    std::filesystem::path basePath = std::filesystem::u8path(base);
     if (!IsBuilderAbsolutePath(base)) {
         std::error_code ec;
         const std::filesystem::path currentPath = std::filesystem::current_path(ec);
@@ -92,7 +97,7 @@ std::string ResolveAncestorIncludeName(const std::string &includeName,
         rootPrefix.push_back('/');
     }
     const auto isInsidePackage = [&normalizedRoot, &rootPrefix](const std::filesystem::path &path) {
-        const std::string normalizedPath = NormalizeSectionName(MakeBuilderAbsolutePath(path.generic_string()));
+        const std::string normalizedPath = NormalizeSectionName(MakeBuilderAbsolutePath(GenericPathUtf8(path)));
         return normalizedPath == normalizedRoot ||
                (!rootPrefix.empty() && normalizedPath.compare(0, rootPrefix.size(), rootPrefix) == 0);
     };
@@ -100,14 +105,14 @@ std::string ResolveAncestorIncludeName(const std::string &includeName,
         return std::string();
     }
 
-    const std::filesystem::path includePath = std::filesystem::path(includeName);
+    const std::filesystem::path includePath = std::filesystem::u8path(includeName);
     while (!directory.empty()) {
         const std::filesystem::path candidate = directory / includePath;
         if (IsRegularFile(candidate)) {
-            return MakeBuilderAbsolutePath(candidate.generic_string());
+            return MakeBuilderAbsolutePath(GenericPathUtf8(candidate));
         }
 
-        if (NormalizeSectionName(MakeBuilderAbsolutePath(directory.generic_string())) == normalizedRoot) {
+        if (NormalizeSectionName(MakeBuilderAbsolutePath(GenericPathUtf8(directory))) == normalizedRoot) {
             break;
         }
         const std::filesystem::path parent = directory.parent_path();
@@ -199,11 +204,11 @@ std::string DetectPackageRoot(const char *from) {
         return std::string();
     }
 
-    const std::filesystem::path sourcePath = MakeBuilderAbsolutePath(from);
+    const auto sourcePath = std::filesystem::u8path(MakeBuilderAbsolutePath(from));
     std::filesystem::path directory = sourcePath.has_filename() ? sourcePath.parent_path() : sourcePath;
     while (!directory.empty()) {
-        if (EqualsIgnoreCase(directory.filename().string(), "Scripts")) {
-            return MakeBuilderAbsolutePath(directory.parent_path().generic_string());
+        if (EqualsIgnoreCase(GenericPathUtf8(directory.filename()), "Scripts")) {
+            return MakeBuilderAbsolutePath(GenericPathUtf8(directory.parent_path()));
         }
         const std::filesystem::path parent = directory.parent_path();
         if (parent == directory) {
@@ -225,7 +230,7 @@ std::string ResolveFileIncludeName(const char *include, const char *from, const 
         if (slash != std::string::npos) {
             const std::string relativeName = base.substr(0, slash + 1) + includeName;
             const std::string resolvedRelativeName = MakeBuilderAbsolutePath(relativeName);
-            if (IsRegularFile(resolvedRelativeName)) {
+            if (IsRegularFile(std::filesystem::u8path(resolvedRelativeName))) {
                 return resolvedRelativeName;
             }
 

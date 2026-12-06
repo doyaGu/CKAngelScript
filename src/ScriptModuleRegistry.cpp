@@ -117,7 +117,6 @@ int ScriptModuleRegistry::LoadFromFiles(ScriptManager &manager,
         if (scriptFilename.Find(".as") == XString::NOTFOUND) {
             scriptFilename += ".as";
         }
-        manager.ResolveScriptFileName(scriptFilename);
         files.emplace_back(scriptFilename.CStr());
     }
 
@@ -313,7 +312,6 @@ CKAS_STATUS ScriptModuleRegistry::Load(MutationContext &context,
                 if (scriptFilename.Find(".as") == XString::NOTFOUND) {
                     scriptFilename += ".as";
                 }
-                context.Manager.ResolveScriptFileName(scriptFilename);
                 sections.emplace_back(scriptFilename.CStr(), std::string());
             }
             return ReplaceFromSections(context, request.ModuleName, sections, false, false, result);

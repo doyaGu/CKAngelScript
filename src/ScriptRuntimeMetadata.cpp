@@ -555,7 +555,8 @@ std::string DeriveIdFromPath(const std::filesystem::path &scriptsRoot,
 }
 
 std::string PathString(const std::filesystem::path &path) {
-    return path.string();
+    const auto utf8 = path.u8string();
+    return std::string(reinterpret_cast<const char *>(utf8.data()), utf8.size());
 }
 
 std::string ReadTextFile(const std::filesystem::path &path) {
