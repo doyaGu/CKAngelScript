@@ -7,7 +7,7 @@
 #include <windows.h>
 #endif
 
-#include <cstdlib>
+#include "ScriptEnvironment.h"
 #include <filesystem>
 #include <memory>
 #include <new>
@@ -61,7 +61,7 @@ static std::string GetDefaultLogBaseDirectory() {
 #endif
 }
 
-static bool InitAngelScriptLogger() {
+static bool InitAngelScriptLogger() noexcept try {
     static bool initialized = false;
     if (initialized) {
         return true;
@@ -73,9 +73,9 @@ static bool InitAngelScriptLogger() {
     constexpr LogLevel level = LOG_LEVEL_INFO;
 #endif
 
-    const char *envPath = std::getenv("CKAS_LOG_PATH");
-    if (envPath && envPath[0] != '\0') {
-        initialized = Logger::Get().Init(envPath, level);
+    const auto envPath = ScriptEnvironmentUtf8("CKAS_LOG_PATH");
+    if (!envPath.empty()) {
+        initialized = Logger::Get().Init(envPath.c_str(), level);
         return initialized;
     }
 
@@ -99,6 +99,9 @@ static bool InitAngelScriptLogger() {
     }
 #endif
 
+    return false;
+} catch (...) {
+    // Logging is optional. Never propagate a path conversion failure into CK2.
     return false;
 }
 

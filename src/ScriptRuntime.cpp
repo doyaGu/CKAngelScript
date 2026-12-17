@@ -26,6 +26,7 @@
 #include "ScriptParameterRegistry.h"
 #include "ScriptRuntimeDependency.h"
 #include "ScriptRuntimeMetadata.h"
+#include "ScriptEnvironment.h"
 #include "ScriptUtils.h"
 #include "add_on/scriptarray/scriptarray.h"
 #include "ScriptRegistration.h"
@@ -1022,10 +1023,10 @@ ScriptRuntimeLoadPlan ScriptRuntime::Discover(std::string &error) const {
             }
         }
     }
-    if (const char *envRoots = std::getenv("CKAS_SCRIPT_ROOTS")) {
+    if (const auto envRoots = ScriptEnvironmentUtf8("CKAS_SCRIPT_ROOTS"); !envRoots.empty()) {
         for (const std::string &root : ScriptRuntimeMetadata::SplitList(envRoots)) {
-            fs::path path(root);
-            if (ScriptRuntimeMetadata::ToLower(path.filename().string()) == "scripts") {
+            fs::path path = fs::u8path(root);
+            if (ScriptRuntimeMetadata::ToLower(ScriptRuntimeMetadata::PathString(path.filename())) == "scripts") {
                 roots.push_back({std::move(path), true});
                 continue;
             }
@@ -1130,17 +1131,13 @@ ScriptRuntimeLoadPlan ScriptRuntime::Discover(std::string &error) const {
                 continue;
             }
             if (!metadata.HasScriptManifest) {
-                if (ScriptRuntimeMetadata::ToLower(candidate.filename().string()) == "script.as") {
+                if (ScriptRuntimeMetadata::ToLower(ScriptRuntimeMetadata::PathString(candidate.filename())) == "script.as") {
                     error += fmt::format("Skipping '{}': missing main [runtime] or [executor] metadata.\n",
                                          ScriptRuntimeMetadata::PathString(candidate));
                 }
                 continue;
             }
 
-            metadata.Files.push_back(metadata.EntryPath);
-            for (const std::string &file : metadata.FileSpecs) {
-                metadata.Files.push_back(metadata.RootPath / file);
-            }
             std::vector<fs::path> uniqueFiles;
             std::set<std::string> seenFiles;
             for (fs::path file : metadata.Files) {

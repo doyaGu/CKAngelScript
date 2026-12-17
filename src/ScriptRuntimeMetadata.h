@@ -49,7 +49,6 @@ struct ScriptRuntimeManifest {
     std::filesystem::path ManifestPath;
     std::filesystem::path EntryPath;
     std::vector<std::filesystem::path> Files;
-    std::vector<std::string> FileSpecs;
     std::string Description;
     std::string Author;
     std::string Category;

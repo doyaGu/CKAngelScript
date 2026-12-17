@@ -38,15 +38,19 @@ if(CKAS_RUNTIME_SDL OR CKAS_ENGINE_TEST_RUNTIME_DIR)
     set_target_properties(CKAngelScriptEngineTests PROPERTIES FOLDER "Tests")
 
     add_test(NAME CKAngelScript.Engine COMMAND CKAngelScriptEngineTests $<TARGET_FILE:CKAngelScript>)
+    if(WIN32)
+        add_test(NAME CKAngelScript.UnicodeLog COMMAND CKAngelScriptEngineTests
+                $<TARGET_FILE:CKAngelScript> --unicode-log)
+    endif()
     if(WIN32 AND CKAS_RUNTIME_SDL)
-        set_property(TEST CKAngelScript.Engine PROPERTY ENVIRONMENT_MODIFICATION
+        set_property(TEST CKAngelScript.Engine CKAngelScript.UnicodeLog PROPERTY ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>"
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>"
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:SDL3::SDL3>")
     elseif(WIN32)
-        set_property(TEST CKAngelScript.Engine PROPERTY ENVIRONMENT_MODIFICATION
+        set_property(TEST CKAngelScript.Engine CKAngelScript.UnicodeLog PROPERTY ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:${CKAS_ENGINE_TEST_RUNTIME_DIR}")
-        set_property(TEST CKAngelScript.Engine PROPERTY ENVIRONMENT
+        set_property(TEST CKAngelScript.Engine CKAngelScript.UnicodeLog PROPERTY ENVIRONMENT
             "CKAS_DISABLE_CK2_PROTOTYPE_HOOK=1")
     endif()
 endif()

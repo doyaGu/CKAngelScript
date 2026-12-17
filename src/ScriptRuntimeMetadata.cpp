@@ -507,7 +507,7 @@ std::string DeriveIdFromPath(const std::filesystem::path &scriptsRoot,
                              const std::filesystem::path &manifestPath) {
     namespace fs = std::filesystem;
 
-    const bool isDirectoryManifest = ToLower(manifestPath.filename().string()) == "script.as";
+    const bool isDirectoryManifest = ToLower(PathString(manifestPath.filename())) == "script.as";
     const fs::path subject = isDirectoryManifest ? manifestPath.parent_path() : manifestPath;
     fs::path relative = subject.lexically_relative(scriptsRoot);
 
@@ -536,8 +536,8 @@ std::string DeriveIdFromPath(const std::filesystem::path &scriptsRoot,
     std::string id;
     for (std::size_t i = 0; i < parts.size(); ++i) {
         std::string part = (!isDirectoryManifest && i + 1 == parts.size())
-                               ? parts[i].stem().string()
-                               : parts[i].string();
+                               ? PathString(parts[i].stem())
+                               : PathString(parts[i]);
         part = Trim(part);
         if (part.empty()) {
             continue;
@@ -549,7 +549,7 @@ std::string DeriveIdFromPath(const std::filesystem::path &scriptsRoot,
     }
 
     if (id.empty()) {
-        id = isDirectoryManifest ? subject.filename().string() : manifestPath.stem().string();
+        id = isDirectoryManifest ? PathString(subject.filename()) : PathString(manifestPath.stem());
     }
     return SanitizeId(id);
 }
@@ -570,12 +570,12 @@ std::string ReadTextFile(const std::filesystem::path &path) {
 }
 
 bool IsSkippedMainFile(const std::filesystem::path &path) {
-    const std::string filename = ToLower(path.filename().string());
+    const std::string filename = ToLower(PathString(path.filename()));
     return filename.ends_with(".inc.as") || filename.ends_with(".include.as");
 }
 
 bool IsSkippedDirectory(const std::filesystem::path &path) {
-    const std::string name = path.filename().string();
+    const std::string name = PathString(path.filename());
     return name.empty() || name.front() == '_' || name.front() == '.';
 }
 
@@ -860,13 +860,19 @@ bool ParseManifestSource(const std::string &source,
     if (const auto it = scalars.find("category"); it != scalars.end()) {
         manifest.Category = it->second;
     }
-    if (const auto it = scalars.find("entry"); it != scalars.end() && !Trim(it->second).empty()) {
-        manifest.EntryPath = manifest.RootPath / StripQuotes(it->second);
-    } else {
-        manifest.EntryPath = mainPath;
+    try {
+        const auto entry = scalars.find("entry");
+        manifest.EntryPath = entry != scalars.end() && !Trim(entry->second).empty()
+                                 ? manifest.RootPath / std::filesystem::u8path(StripQuotes(entry->second))
+                                 : mainPath;
+        manifest.Files = {manifest.EntryPath};
+        for (const auto &file : files) {
+            manifest.Files.push_back(manifest.RootPath / std::filesystem::u8path(file));
+        }
+    } catch (const std::filesystem::filesystem_error &) {
+        error = "Invalid UTF-8 in script entry or files";
+        return false;
     }
-
-    manifest.FileSpecs = std::move(files);
     manifest.Tags = std::move(tags);
     if (!manifest.Description.empty()) {
         SetMetadata(custom, "description", manifest.Description);

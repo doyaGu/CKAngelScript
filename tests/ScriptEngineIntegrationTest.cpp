@@ -1,4 +1,7 @@
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -874,6 +877,17 @@ int Fail(const char *message, CKERROR error = CK_OK) {
 } // namespace
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    const bool checkLog = argc == 3 && std::strcmp(argv[2], "--unicode-log") == 0;
+    std::filesystem::path logPath;
+    if (checkLog) {
+        logPath = std::filesystem::current_path() /
+                  (L"CKAS-\u65e5\u5fd7-" + std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()) + L".log");
+        if (std::filesystem::exists(logPath) || _wputenv_s(L"CKAS_LOG_PATH", logPath.c_str()) != 0)
+            return Fail("Could not prepare a Unicode log path.");
+        --argc;
+    }
+#endif
     if (argc != 2 || !argv[1] || argv[1][0] == '\0') {
         return Fail("Expected the CKAngelScript plugin path.");
     }
@@ -1027,5 +1041,9 @@ int main(int argc, char **argv) {
     if (shutdownError != CK_OK) {
         return Fail("CKShutdown failed.", shutdownError);
     }
+#ifdef _WIN32
+    if (checkLog && !std::filesystem::is_regular_file(logPath))
+        return Fail("CKAngelScript did not create the requested Unicode log file.");
+#endif
     return 0;
 }

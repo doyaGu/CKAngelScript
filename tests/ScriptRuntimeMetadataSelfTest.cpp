@@ -51,7 +51,7 @@ bool RunScriptRuntimeMetadataSelfTest(std::string &error) {
         error = "Runtime metadata parser did not parse version fields.";
         return false;
     }
-    if (manifest.FileSpecs.size() != 2 || manifest.FileSpecs[1] != "b;c.as") {
+    if (manifest.Files.size() != 3 || manifest.Files[2] != manifest.RootPath / "b;c.as") {
         error = "Runtime metadata parser did not preserve quoted list values.";
         return false;
     }
@@ -172,6 +172,20 @@ bool RunScriptRuntimeMetadataSelfTest(std::string &error) {
     }
 
     const std::filesystem::path scriptsRoot = "C:/Game/Scripts";
+    const std::string stem = "\xe6\xb5\x8b\xe8\xaf\x95";
+    const auto folder = scriptsRoot / u8"\u6d4b\u8bd5";
+    ScriptRuntimeManifest unicode;
+    unicode.RootPath = folder;
+    const auto unicodeSource = "[runtime entry=\"" + stem + ".as\" files=\"" + stem +
+                               ".inc.as\"]\nclass UnicodeEntry {}\n";
+    if (!ParseManifestSource(unicodeSource, folder / "script.as", unicode, error) ||
+        unicode.EntryPath != folder / u8"\u6d4b\u8bd5.as" || unicode.Files.size() != 2 ||
+        unicode.Files[0] != unicode.EntryPath || unicode.Files[1] != folder / u8"\u6d4b\u8bd5.inc.as" ||
+        !IsSkippedMainFile(unicode.Files[1]) || IsSkippedDirectory(folder) ||
+        DeriveIdFromPath(scriptsRoot, folder / "script.as") != SanitizeId(stem)) {
+        error = "Runtime metadata must interpret entry, files and directory names as UTF-8.";
+        return false;
+    }
     if (DeriveIdFromPath(scriptsRoot, scriptsRoot / "base/event/load_menu_level.as") !=
         "base.event.load_menu_level") {
         error = "Runtime metadata path id derivation did not include file parent directories.";

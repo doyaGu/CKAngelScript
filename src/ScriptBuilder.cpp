@@ -1,4 +1,6 @@
 #include "ScriptBuilder.h"
+#include "ScriptSourcePaths.h"
+#include <filesystem>
 #include <vector>
 #include <assert.h>
 #include <ctype.h>
@@ -8,22 +10,7 @@
 using namespace std;
 
 #include <stdio.h>
-#if defined(_MSC_VER) && !defined(_WIN32_WCE) && !defined(__S3E__)
-#include <direct.h>
-#endif
-#ifdef _WIN32_WCE
-#include <windows.h> // For GetModuleFileName()
-#endif
-
-#if defined(__S3E__) || defined(__APPLE__) || defined(__GNUC__)
-#include <unistd.h> // For getcwd()
-#endif
-
 BEGIN_AS_NAMESPACE
-
-// Helper functions
-static string GetCurrentDir();
-static string GetAbsolutePath(const string &path);
 
 static void GetLineAndColumn(const string &script, size_t position, int lineOffset, int &line, int &column)
 {
@@ -461,7 +448,13 @@ int ScriptBuilder::AddSectionFromFile(const char *filename)
 {
 	// The file name stored in the set should be the fully resolved name because
 	// it is possible to name the same file in multiple ways using relative paths.
-	string fullpath = GetAbsolutePath(filename);
+	string fullpath;
+	try {
+		fullpath = ScriptSourcePaths::ResolveFileIncludeName(filename, nullptr);
+	} catch (const std::filesystem::filesystem_error &) {
+		engine->WriteMessage(filename, 0, 0, asMSGTYPE_ERROR, "Invalid UTF-8 script path");
+		return -1;
+	}
 
 	if( IncludeIfNotAlreadyIncluded(fullpath.c_str()) )
 	{
@@ -562,7 +555,7 @@ int ScriptBuilder::LoadScriptSection(const char* filename)
 	if( f == 0 )
 	{
 		// Write a message to the engine's message callback
-		string msg = "Failed to open script file '" + GetAbsolutePath(scriptFile) + "'";
+		string msg = "Failed to open script file '" + scriptFile + "'";
 		engine->WriteMessage(filename, 0, 0, asMSGTYPE_ERROR, msg.c_str());
 
 		// TODO: Write the file where this one was included from
@@ -592,7 +585,7 @@ int ScriptBuilder::LoadScriptSection(const char* filename)
 	if( c == 0 && len > 0 )
 	{
 		// Write a message to the engine's message callback
-		string msg = "Failed to load script file '" + GetAbsolutePath(scriptFile) + "'";
+		string msg = "Failed to load script file '" + scriptFile + "'";
 		engine->WriteMessage(filename, 0, 0, asMSGTYPE_ERROR, msg.c_str());
 		return -1;
 	}
@@ -1587,96 +1580,5 @@ vector<string> ScriptBuilder::GetMetadataForTypeMethod(int typeId, asIScriptFunc
 	return vector<string>();
 }
 #endif
-
-string GetAbsolutePath(const string &file)
-{
-	string str = file;
-
-	// If this is a relative path, complement it with the current path
-	if( !((str.length() > 0 && (str[0] == '/' || str[0] == '\\')) ||
-		  str.find(":") != string::npos) )
-	{
-		str = GetCurrentDir() + "/" + str;
-	}
-
-	// Replace backslashes for forward slashes
-	size_t pos = 0;
-	while( (pos = str.find("\\", pos)) != string::npos )
-		str[pos] = '/';
-
-	// Replace /./ with /
-	pos = 0;
-	while( (pos = str.find("/./", pos)) != string::npos )
-		str.erase(pos+1, 2);
-
-	// For each /../ remove the parent dir and the /../
-	pos = 0;
-	while( (pos = str.find("/../")) != string::npos )
-	{
-		size_t pos2 = str.rfind("/", pos-1);
-		if( pos2 != string::npos )
-			str.erase(pos2, pos+3-pos2);
-		else
-		{
-			// The path is invalid
-			break;
-		}
-	}
-
-	return str;
-}
-
-string GetCurrentDir()
-{
-	char buffer[1024];
-#if defined(_MSC_VER) || defined(_WIN32)
-	#ifdef _WIN32_WCE
-	static TCHAR apppath[MAX_PATH] = TEXT("");
-	if (!apppath[0])
-	{
-		GetModuleFileName(NULL, apppath, MAX_PATH);
-
-		int appLen = _tcslen(apppath);
-
-		// Look for the last backslash in the path, which would be the end
-		// of the path itself and the start of the filename.  We only want
-		// the path part of the exe's full-path filename
-		// Safety is that we make sure not to walk off the front of the
-		// array (in case the path is nothing more than a filename)
-		while (appLen > 1)
-		{
-			if (apppath[appLen-1] == TEXT('\\'))
-				break;
-			appLen--;
-		}
-
-		// Terminate the string after the trailing backslash
-		apppath[appLen] = TEXT('\0');
-	}
-		#ifdef _UNICODE
-	wcstombs(buffer, apppath, min(1024, wcslen(apppath)*sizeof(wchar_t)));
-		#else
-	memcpy(buffer, apppath, min(1024, strlen(apppath)));
-		#endif
-
-	return buffer;
-	#elif defined(__S3E__)
-	// Marmalade uses its own portable C library
-	return getcwd(buffer, (int)1024);
-	#elif _XBOX_VER >= 200
-	// XBox 360 doesn't support the getcwd function, just use the root folder
-	return "game:/";
-	#elif defined(_M_ARM)
-	// TODO: How to determine current working dir on Windows Phone?
-	return "";
-	#else
-	return _getcwd(buffer, (int)1024);
-	#endif // _MSC_VER
-#elif defined(__APPLE__) || defined(__linux__)
-	return getcwd(buffer, 1024);
-#else
-	return "";
-#endif
-}
 
 END_AS_NAMESPACE
