@@ -26,6 +26,14 @@ constexpr int kComponentFileParameter = 3;
 constexpr int kComponentManifestParameter = 4;
 
 struct PublicApiSymbols {
+    decltype(&CKAngelScriptCreateObject) CreateObject = nullptr;
+    decltype(&CKAngelScriptReleaseObject) ReleaseObject = nullptr;
+    decltype(&CKAngelScriptFindObjectMethod) FindObjectMethod = nullptr;
+    decltype(&CKAngelScriptReleaseMethod) ReleaseMethod = nullptr;
+    decltype(&CKAngelScriptArgSetInt) ArgSetInt = nullptr;
+    decltype(&CKAngelScriptResultGetInt) ResultGetInt = nullptr;
+    decltype(&CKAngelScriptCallObjectMethod) CallObjectMethod = nullptr;
+    decltype(&CKAngelScriptGetApiVersion) GetApiVersion = nullptr;
     decltype(&CKGetAngelScript) GetAngelScript = nullptr;
     decltype(&CKAngelScriptHasFeature) HasFeature = nullptr;
     decltype(&CKAngelScriptBorrowEngine) BorrowEngine = nullptr;
@@ -75,6 +83,19 @@ struct PublicApiSymbols {
         return false;                                                                              \
     }
 
+        CKAS_RESOLVE_SYMBOL(GetApiVersion, CKAngelScriptGetApiVersion)
+        static_assert(CKAS_API_VERSION == 8 && ANGELSCRIPT_VERSION == 23900);
+        if (GetApiVersion() != CKAS_API_VERSION) {
+            error = "CKAngelScript ABI mismatch before borrowing AngelScript interfaces.";
+            return false;
+        }
+        CKAS_RESOLVE_SYMBOL(CreateObject, CKAngelScriptCreateObject)
+        CKAS_RESOLVE_SYMBOL(ReleaseObject, CKAngelScriptReleaseObject)
+        CKAS_RESOLVE_SYMBOL(FindObjectMethod, CKAngelScriptFindObjectMethod)
+        CKAS_RESOLVE_SYMBOL(ReleaseMethod, CKAngelScriptReleaseMethod)
+        CKAS_RESOLVE_SYMBOL(ArgSetInt, CKAngelScriptArgSetInt)
+        CKAS_RESOLVE_SYMBOL(ResultGetInt, CKAngelScriptResultGetInt)
+        CKAS_RESOLVE_SYMBOL(CallObjectMethod, CKAngelScriptCallObjectMethod)
         CKAS_RESOLVE_SYMBOL(GetAngelScript, CKGetAngelScript)
         CKAS_RESOLVE_SYMBOL(HasFeature, CKAngelScriptHasFeature)
         CKAS_RESOLVE_SYMBOL(BorrowEngine, CKAngelScriptBorrowEngine)
@@ -102,6 +123,75 @@ struct PublicApiSymbols {
         return true;
     }
 };
+
+bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error) {
+    PublicApiSymbols api;
+    if (!api.Resolve(pluginPath, error))
+        return false;
+    auto *manager = api.GetAngelScript(context);
+    CKAngelScriptLoadOptions load{};
+    api.InitLoadOptions(&load);
+    load.ModuleName = "__CKAS_EnumWidths";
+    load.Code = R"AS(
+        enum Tiny : int8 { Small = -2 }
+        enum Wide : uint64 { Large = 4294967303 }
+        enum Normal { Value = 32 }
+        class Probe {
+            Tiny GetTiny() { return Small; }
+            Wide GetWide() { return Large; }
+            int TakeWide(Wide v) { return 1; }
+            Normal Echo(Normal v) { return v; }
+        }
+    )AS";
+    if (api.LoadModule(manager, &load, nullptr) != CKAS_OK) {
+        error = "Could not compile enum width probe.";
+        return false;
+    }
+    CKAngelScriptObjectOptions options{};
+    options.Size = sizeof(options);
+    options.ModuleName = load.ModuleName;
+    options.ClassName = "Probe";
+    CKAngelScriptObject *object = nullptr;
+    bool ok = api.CreateObject(manager, &options, &object, nullptr) == CKAS_OK;
+    const auto check = [&](const char *name, bool hasInput, CKAS_STATUS expected, int output) {
+        CKAngelScriptMethodOptions find{};
+        find.Size = sizeof(find);
+        find.Object = object;
+        find.MethodName = name;
+        CKAngelScriptObjectMethodExecuteOptions call{};
+        call.Size = sizeof(call);
+        call.Object = object;
+        call.Flags = CKAS_CALL_NO_SUSPEND;
+        if (api.FindObjectMethod(manager, &find, &call.Method, nullptr) != CKAS_OK)
+            return false;
+        struct Data {
+            PublicApiSymbols &Api;
+            int Output;
+        } data{api, -1};
+        call.UserData = &data;
+        if (hasInput) {
+            call.WriteArgs = [](CKAngelScriptArgWriter *writer, void *ptr) {
+                return static_cast<Data *>(ptr)->Api.ArgSetInt(writer, 0, 32);
+            };
+        }
+        call.ReadResult = [](CKAngelScriptResultReader *reader, void *ptr) {
+            auto &data = *static_cast<Data *>(ptr);
+            return data.Api.ResultGetInt(reader, &data.Output);
+        };
+        const auto status = api.CallObjectMethod(manager, &call, nullptr);
+        api.ReleaseMethod(manager, call.Method, nullptr);
+        return status == expected && data.Output == output;
+    };
+    ok = ok && check("GetTiny", false, CKAS_TYPEMISMATCH, 0) &&
+         check("GetWide", false, CKAS_TYPEMISMATCH, 0) &&
+         check("TakeWide", true, CKAS_TYPEMISMATCH, -1) &&
+         check("Echo", true, CKAS_OK, 32);
+    api.ReleaseObject(manager, object, nullptr);
+    api.UnloadModule(manager, load.ModuleName, nullptr);
+    if (!ok)
+        error = "Typed int helpers must reject non-DWORD enums without truncation.";
+    return ok;
+}
 
 bool RunGarbageCollectionSuppressionProbe(CKContext *context, const char *pluginPath,
                                          std::string &error) {
@@ -871,11 +961,12 @@ int main(int argc, char **argv) {
         CKShutdown();
         return Fail("Original CK2 did not retain the newly assigned current level.");
     }
-    std::string gcProbeError;
-    if (!RunGarbageCollectionSuppressionProbe(context, argv[1], gcProbeError)) {
+    std::string apiProbeError;
+    if (!RunEnumProbe(context, argv[1], apiProbeError) ||
+        !RunGarbageCollectionSuppressionProbe(context, argv[1], apiProbeError)) {
         CKCloseContext(context);
         CKShutdown();
-        return Fail(gcProbeError.c_str());
+        return Fail(apiProbeError.c_str());
     }
     std::string resetProbeError;
     if (!RunSuspendedWaitResetProbe(context, argv[1], error, resetProbeError)) {

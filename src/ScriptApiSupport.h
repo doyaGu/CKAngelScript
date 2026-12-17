@@ -68,7 +68,7 @@ CKAS_STATUS StoreStatelessPublicResult(CKAngelScriptResult *out,
 
 bool ValidateArgIndex(const CKAngelScriptArgWriter *writer, CKDWORD index);
 bool IsStringType(asIScriptEngine *engine, int typeId);
-bool IsIntOrEnumType(asIScriptEngine *engine, int typeId);
+bool IsInt32Value(asIScriptEngine *engine, int typeId, asDWORD flags);
 bool IsValidStringParam(asIScriptEngine *engine, int typeId, asDWORD flags);
 bool IsValidBorrowedObjectParam(int typeId, asDWORD flags);
 bool IsValidObjectHandleParam(int typeId, asDWORD flags);

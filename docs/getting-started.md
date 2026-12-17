@@ -2,6 +2,14 @@
 
 CKAngelScript builds dynamic plugins for NeMo2 SDL and Virtools 2.1 Win32.
 
+## Migrating from 0.5.0
+
+Rebuild native extensions with the matching [API 8 headers](public-api.md#upgrading-to-060).
+In scripts, `CKPARAMETER_DESC.DefaultValueSize` is now read-only. Remove direct
+assignments to the size and call `desc.SetDefaultValue(buffer)` instead. The
+descriptor copies the `NativeBuffer` bytes and updates the size together.
+Passing `null` clears both the buffer and its size.
+
 ## Configure and Build
 
 Install CMake 3.25+, a C++20 compiler, and the CK2, VxMath and SDL3 development

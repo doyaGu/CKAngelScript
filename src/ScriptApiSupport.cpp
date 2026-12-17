@@ -92,7 +92,10 @@ bool IsStringType(asIScriptEngine *engine, int typeId) {
     return type && type->GetName() && std::strcmp(type->GetName(), "string") == 0;
 }
 
-bool IsIntOrEnumType(asIScriptEngine *engine, int typeId) {
+bool IsInt32Value(asIScriptEngine *engine, int typeId, asDWORD flags) {
+    if (flags & (asTM_INREF | asTM_OUTREF)) {
+        return false;
+    }
     if (typeId == asTYPEID_INT32) {
         return true;
     }
@@ -100,7 +103,8 @@ bool IsIntOrEnumType(asIScriptEngine *engine, int typeId) {
         return false;
     }
     asITypeInfo *type = engine->GetTypeInfoById(typeId);
-    return type && (type->GetFlags() & asOBJ_ENUM) != 0;
+    // The public int helpers transfer one DWORD, including for enum values.
+    return type && (type->GetFlags() & asOBJ_ENUM) != 0 && type->GetSize() == sizeof(asDWORD);
 }
 
 bool IsValidStringParam(asIScriptEngine *engine, int typeId, asDWORD flags) {

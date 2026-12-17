@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "allowedRemovals": [
     {
+      "key": "object-property|CKPARAMETER_DESC|int DefaultValueSize",
+      "baselineCatalogSha256": "27ea8903bca538a15c7f5d84f7a802fc00c8337171aa7495212e7c1de0ad1f8b",
+      "reason": "0.6.0 derives the read-only size from owned default bytes. Use SetDefaultValue(NativeBuffer@) to update both together."
+    },
+    {
       "key": "method|BehaviorFrame|NativePointer BehaviorLocalReadDataPtr(int index) const",
       "baselineCatalogSha256": "b2219ce0d7d8b1e6f14dda14350ea3e042df1b6b94a2533931f001a4d1ac7e7d",
       "reason": "Remove the unbounded BehaviorFrame pointer compatibility surface; use the NativeBuffer overload."

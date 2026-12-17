@@ -775,7 +775,7 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptArgSetInt(CKAngelScriptArgWriter *w
         return CKAS_INVALIDARGUMENT;
     }
     asIScriptEngine *engine = writer->Context->GetEngine();
-    if (!ScriptApiSupport::IsIntOrEnumType(engine, writer->Method->ParamTypes[index])) {
+    if (!ScriptApiSupport::IsInt32Value(engine, writer->Method->ParamTypes[index], writer->Method->ParamFlags[index])) {
         return CKAS_TYPEMISMATCH;
     }
     const int r = writer->Context->SetArgDWord(static_cast<asUINT>(index), static_cast<asDWORD>(value));
@@ -904,7 +904,7 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptResultGetInt(CKAngelScriptResultRea
         return CKAS_INVALIDARGUMENT;
     }
     asIScriptEngine *engine = reader->Context->GetEngine();
-    if (!ScriptApiSupport::IsIntOrEnumType(engine, reader->Method->ReturnType)) {
+    if (!ScriptApiSupport::IsInt32Value(engine, reader->Method->ReturnType, reader->Method->ReturnFlags)) {
         return CKAS_TYPEMISMATCH;
     }
     *value = static_cast<int>(reader->Context->GetReturnDWord());

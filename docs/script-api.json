@@ -186009,7 +186009,7 @@
       "displayName": "CKKey",
       "declaration": "class CKKey",
       "namespace": "",
-      "flags": 778,
+      "flags": 131850,
       "flagNames": [
         "value",
         "pod",
@@ -236730,7 +236730,7 @@
           "isCompositeIndirect": false
         },
         {
-          "docId": "property::::ckparameter_desc::int defaultvaluesize",
+          "docId": "property::::ckparameter_desc::const int defaultvaluesize",
           "name": "DefaultValueSize",
           "declaration": "const int DefaultValueSize",
           "memberRole": "property",
@@ -236738,7 +236738,7 @@
           "isPrivate": false,
           "isProtected": false,
           "isReference": false,
-          "isConst": false,
+          "isConst": true,
           "accessMask": 4294967295,
           "offset": 24,
           "compositeOffset": 0,
@@ -276611,7 +276611,7 @@
       "displayName": "CKPositionKey",
       "declaration": "class CKPositionKey",
       "namespace": "",
-      "flags": 778,
+      "flags": 131850,
       "flagNames": [
         "value",
         "pod",

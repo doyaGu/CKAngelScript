@@ -4,6 +4,19 @@ External plugins use the C ABI declared in `include/CKAngelScript.h`. The ABI is
 
 For C++ callers, the same header provides `CKAngelScriptApi`, a small non-owning wrapper over the C functions, plus move-only RAII wrappers for object/function/method/execution handles.
 
+## Upgrading to 0.6.0
+
+CKAngelScript API 8 requires AngelScript 2.39.0. Rebuild native extensions with
+both headers from the same SDK. AngelScript changed the signatures of
+`RegisterEnum`, `RegisterEnumValue` and `GetEnumValueByIndex`, and the layout
+of C++ interfaces such as `asITypeInfo`. The soft loader rejects API 7.
+Direct consumers must check `CKAngelScriptGetApiVersion() == CKAS_API_VERSION`
+before registering extensions or borrowing any engine interfaces.
+
+The typed helpers `CKAngelScriptArgSetInt` and `CKAngelScriptResultGetInt`
+accept `int` and 32-bit enums passed by value. Other enum widths and references
+return `CKAS_TYPEMISMATCH`. On a read mismatch the output is zero.
+
 ## Getting CKAngelScript
 
 ```cpp

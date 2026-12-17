@@ -29,7 +29,11 @@ typedef struct CKAngelScriptResultReader CKAngelScriptResultReader;
 typedef struct CKBehaviorContext CKBehaviorContext;
 typedef struct CKAngelScript CKAngelScript;
 
-#define CKAS_API_VERSION 7
+// Extension callbacks and borrowed interfaces use the AngelScript C++ ABI.
+#define CKAS_API_VERSION 8
+#if ANGELSCRIPT_VERSION != 23900
+#error "CKAngelScript API 8 requires AngelScript 2.39.0 headers"
+#endif
 
 #ifdef __cplusplus
 class CKContext;

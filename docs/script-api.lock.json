@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "catalog": "docs/script-api.json",
-  "catalogSha256": "adca6af839a78bde043835097f88de63cbfa5143c4f227821ce68c8852ece382",
-  "registrationSurfaceSha256": "1887533db1d7b8629e04e7bacd61d51eacd32aa46ca6bec011e6065f151b3e09",
+  "catalogSha256": "7dc3e12f3bd626d33ba4a4d549ee5899e2afe24b4a55438ab57cb082c9e91a5d",
+  "registrationSurfaceSha256": "5621fc6fcb640f7ba550bd7860bc43600f3960adfd198532a55ff1c13ff97b14",
   "registrationInputs": [
     ".github/workflows/build.yml",
     "CMakeLists.txt",
