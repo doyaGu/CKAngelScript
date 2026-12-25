@@ -40,6 +40,8 @@ struct PublicApiSymbols {
     decltype(&CKGetAngelScript) GetAngelScript = nullptr;
     decltype(&CKAngelScriptLoadManagedModule) LoadManaged = nullptr;
     decltype(&CKAngelScriptLoadMappedManagedModule) LoadMapped = nullptr;
+    decltype(&CKAngelScriptConfigureManagedAsync) ConfigureManaged = nullptr;
+    decltype(&CKAngelScriptReadAsyncOwner) OwnerStatus = nullptr;
     decltype(&CKAngelScriptBindAsyncOwner) BindOwner = nullptr;
     decltype(&CKAngelScriptStopAsyncOwner) StopOwner = nullptr;
     decltype(&CKAngelScriptDrainAsyncOwner) DrainOwner = nullptr;
@@ -117,6 +119,8 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(InitExecutionStepOptions, CKAngelScriptInitExecutionStepOptions)
         CKAS_RESOLVE_SYMBOL(LoadManaged, CKAngelScriptLoadManagedModule)
         CKAS_RESOLVE_SYMBOL(LoadMapped, CKAngelScriptLoadMappedManagedModule)
+        CKAS_RESOLVE_SYMBOL(ConfigureManaged, CKAngelScriptConfigureManagedAsync)
+        CKAS_RESOLVE_SYMBOL(OwnerStatus, CKAngelScriptReadAsyncOwner)
         CKAS_RESOLVE_SYMBOL(BindOwner, CKAngelScriptBindAsyncOwner)
         CKAS_RESOLVE_SYMBOL(StopOwner, CKAngelScriptStopAsyncOwner)
         CKAS_RESOLVE_SYMBOL(DrainOwner, CKAngelScriptDrainAsyncOwner)
@@ -261,18 +265,34 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         return false;
     }
     if (!api.HasFeature(CKAS_FEATURE_MANAGED_ASYNC)) return false;
+    CKAngelScriptAsyncLimits managed{sizeof(managed), 2, 1, 1.0, 5.0};
+    CKBOOL fault = FALSE;
+    CKDWORD slow = 0;
+    if (api.ConfigureManaged(manager, &managed) != CKAS_OK) return false;
     load.ModuleName = "__CKAS_AsyncOwner";
-    load.Code = "void Start() { AsyncTask<void>@ t = Async::Delay(20); }";
+    load.Code = R"AS(
+        void Start() {
+            AsyncTask<void>@ t = Async::Delay(20);
+            t.FailOwner();
+        }
+        void Observe() {
+            AsyncTask<void>@ child = Async::Delay(100);
+            array<AsyncTask<void>@> tasks = {child, child};
+            AsyncTask<void>@ combined = Async::All(tasks);
+            combined.Cancel();
+            if (child.IsCancelled()) { int zero = 0; int bad = 5 / zero; }
+        }
+    )AS";
     if (api.LoadManaged(manager, &load, &detail) != CKAS_OK) {
         error = detail.ErrorMessage ? detail.ErrorMessage : "Managed async probe did not compile.";
         return false;
     }
     const auto epoch = api.GetModuleGeneration(manager, load.ModuleName);
     CKAS_AsyncOwnerHandle owner = 0, other = 0;
-    auto start = [&]() {
+    auto start = [&](const char *function = "Start") {
         auto *ctx = engine->CreateContext();
         if (!ctx) return -1;
-        int rc = ctx->Prepare(engine->GetModule(load.ModuleName)->GetFunctionByName("Start"));
+        int rc = ctx->Prepare(engine->GetModule(load.ModuleName)->GetFunctionByName(function));
         if (rc >= 0) rc = ctx->Execute();
         ctx->Release();
         return rc;
@@ -284,6 +304,10 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         api.BindOwner(manager,load.ModuleName,epoch,&owner) != CKAS_OK || !owner ||
         api.BindOwner(manager,load.ModuleName,epoch,&other) == CKAS_OK || other ||
         start() != asEXECUTION_FINISHED ||
+        start() != asEXECUTION_EXCEPTION ||
+        api.OwnerStatus(manager,owner,&fault,&slow) != CKAS_OK || fault || slow ||
+        (managed.Outstanding = managed.PerOwner = 4, api.ConfigureManaged(manager,&managed)) != CKAS_OK ||
+        start("Observe") != asEXECUTION_FINISHED ||
         api.DrainOwner(manager,owner) == CKAS_OK ||
         api.UnloadModule(manager,load.ModuleName,nullptr) == CKAS_OK ||
         api.StopOwner(manager,owner) != CKAS_OK || start() != asEXECUTION_EXCEPTION ||

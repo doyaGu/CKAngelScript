@@ -90,6 +90,8 @@ public:
     bool IsDone() const;
     std::string Error() const;
     bool Cancel();
+    bool FailOwner();
+    bool m_Critical = false;
     bool CancelWithReason(const std::string &reason);
     bool UsesModule(const char *moduleName) const;
     void EnumReferences(asIScriptEngine *engine);
@@ -180,6 +182,7 @@ public:
     enum class ResumeState {
         Ready,
         Pending,
+        Cancelled,
         Failed
     };
 
@@ -192,6 +195,9 @@ public:
     ScriptManager *GetManager() const { return m_Manager; }
     asIScriptEngine *GetEngine() const;
     ScriptAsyncOwnerId CreateOwner();
+    void ConfigureManaged(unsigned total, unsigned perOwner, double ms, double slowMs);
+    bool OwnerStatus(ScriptAsyncOwnerId id, bool &failed, unsigned &slow) const;
+    bool CanControl(ScriptAsyncOwnerId target) const;
     ScriptAsyncOwnerId BindManagedOwner();
     bool CloseManagedOwner(ScriptAsyncOwnerId id);
     bool DrainManagedOwner(ScriptAsyncOwnerId id);
@@ -243,6 +249,16 @@ private:
     void RemoveFinishedTrackedTasks();
 
     ScriptManager *m_Manager = nullptr;
+    bool CanProgress(asIScriptContext *, ScriptAsyncTaskBase *) const;
+    struct ManagedStatus {
+        bool failed = false;
+        unsigned slow = 0;
+        size_t cursor = 0;
+    };
+    unsigned m_Total = 4096, m_PerOwner = 512;
+    double m_ResumeMs = 2, m_SlowMs = 5;
+    ScriptAsyncOwnerId m_LastOwner = 0;
+    std::unordered_map<ScriptAsyncOwnerId, ManagedStatus> m_Status;
     std::unordered_map<ScriptAsyncOwnerId, bool> m_ManagedOwners;
     bool m_ProcessingPaused = false;
     std::vector<ScriptAsyncTaskBase *> m_Tasks;

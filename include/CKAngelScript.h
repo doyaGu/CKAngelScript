@@ -899,6 +899,17 @@ CKAS_API CKAS_STATUS CKAngelScriptLoadMappedManagedModule(
  * Close admission before draining. A drain attempted from executing script
  * returns INVALIDSTATE and must be retried at a host safe point. */
 typedef unsigned long long CKAS_AsyncOwnerHandle;
+/* API 9, managed modules only. Engine-thread calls, independent of DEFAULT hosts. */
+typedef struct CKAngelScriptAsyncLimits {
+    CKDWORD Size;
+    CKDWORD Outstanding;
+    CKDWORD PerOwner;
+    double ResumeBudgetMs;
+    double SlowResumeMs;
+} CKAngelScriptAsyncLimits;
+CKAS_API CKAS_STATUS CKAngelScriptConfigureManagedAsync(CKAngelScript *, const CKAngelScriptAsyncLimits *);
+CKAS_API CKAS_STATUS CKAngelScriptReadAsyncOwner(CKAngelScript *, CKAS_AsyncOwnerHandle,
+                                                CKBOOL *failed, CKDWORD *slowResumes);
 CKAS_API CKAS_STATUS CKAngelScriptBindAsyncOwner(CKAngelScript *, const char *moduleName,
                                                 CKDWORD generation, CKAS_AsyncOwnerHandle *out);
 CKAS_API CKAS_STATUS CKAngelScriptStopAsyncOwner(CKAngelScript *, CKAS_AsyncOwnerHandle owner);

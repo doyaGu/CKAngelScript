@@ -486,3 +486,14 @@ Close admission with `CKAngelScriptStopAsyncOwner`, then call
 Drain cancels tracked work and invalidates the capability. If called while
 script code is executing, retry at the next safe point. Unload the module
 only after successful drain. A module discarded before binding needs no drain.
+
+### Managed scheduler limits (API 9)
+
+Call \`CKAngelScriptConfigureManagedAsync\` on the engine thread with positive
+global and per-owner outstanding limits and finite positive millisecond budgets.
+The scheduler rotates owners and tasks between frames. A long resume finishes
+cooperatively. \`CKAngelScriptReadAsyncOwner\` returns the cumulative slow-resume
+count and a sticky failure bit until drain. Mark a pending managed task with
+\`task.FailOwner()\` to opt into failure propagation. Cancellation never sets the bit.
+A managed aggregate observes its children. Cancelling it leaves them running.
+The ordinary scheduler retains its original policies.

@@ -2,6 +2,7 @@
 #include "ScriptAsync.h"
 
 #include <cstring>
+#include <cmath>
 
 #include "ScriptApiSupport.h"
 
@@ -489,6 +490,32 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptLoadMappedManagedModule(
         return manager->StoreApiResult(result, CKAS_INVALIDARGUMENT, 0, "Missing managed input.");
     const CKAngelScriptManagedInclude empty{};
     return manager->LoadModule(*options, result, true, includes ? includes : &empty, count);
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptConfigureManagedAsync(
+    CKAngelScript *handle, const CKAngelScriptAsyncLimits *limits) {
+    auto *manager = FromPublicHandle(handle);
+    auto *scheduler = manager ? manager->GetAsyncScheduler() : nullptr;
+    if (!scheduler || !limits || limits->Size < sizeof(*limits) ||
+        !limits->Outstanding || !limits->PerOwner || !std::isfinite(limits->ResumeBudgetMs) ||
+        !std::isfinite(limits->SlowResumeMs) || limits->ResumeBudgetMs <= 0 || limits->SlowResumeMs <= 0)
+        return CKAS_INVALIDARGUMENT;
+    scheduler->ConfigureManaged(limits->Outstanding, limits->PerOwner,
+                                limits->ResumeBudgetMs, limits->SlowResumeMs);
+    return CKAS_OK;
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptReadAsyncOwner(
+    CKAngelScript *handle, CKAS_AsyncOwnerHandle owner, CKBOOL *failed, CKDWORD *slowResumes) {
+    auto *manager = FromPublicHandle(handle);
+    auto *scheduler = manager ? manager->GetAsyncScheduler() : nullptr;
+    unsigned slow = 0;
+    bool fault = false;
+    if (!scheduler || !failed || !slowResumes || !scheduler->OwnerStatus(owner, fault, slow))
+        return CKAS_INVALIDARGUMENT;
+    *failed = fault;
+    *slowResumes = slow;
+    return CKAS_OK;
 }
 
 extern "C" CKAS_API CKAS_STATUS CKAngelScriptBindAsyncOwner(
