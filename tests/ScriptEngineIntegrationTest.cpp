@@ -43,6 +43,7 @@ struct PublicApiSymbols {
     decltype(&CKAngelScriptConfigureManagedAsync) ConfigureManaged = nullptr;
     decltype(&CKAngelScriptReadAsyncOwner) OwnerStatus = nullptr;
     decltype(&CKAngelScriptBindAsyncOwner) BindOwner = nullptr;
+    decltype(&CKAngelScriptGateAsyncOwner) Gate = nullptr;
     decltype(&CKAngelScriptStopAsyncOwner) StopOwner = nullptr;
     decltype(&CKAngelScriptDrainAsyncOwner) DrainOwner = nullptr;
     decltype(&CKAngelScriptInitializeManagedModule) Initialize = nullptr;
@@ -122,6 +123,7 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(ConfigureManaged, CKAngelScriptConfigureManagedAsync)
         CKAS_RESOLVE_SYMBOL(OwnerStatus, CKAngelScriptReadAsyncOwner)
         CKAS_RESOLVE_SYMBOL(BindOwner, CKAngelScriptBindAsyncOwner)
+        CKAS_RESOLVE_SYMBOL(Gate, CKAngelScriptGateAsyncOwner)
         CKAS_RESOLVE_SYMBOL(StopOwner, CKAngelScriptStopAsyncOwner)
         CKAS_RESOLVE_SYMBOL(DrainOwner, CKAngelScriptDrainAsyncOwner)
         CKAS_RESOLVE_SYMBOL(Initialize, CKAngelScriptInitializeManagedModule)
@@ -275,6 +277,22 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
             AsyncTask<void>@ t = Async::Delay(20);
             t.FailOwner();
         }
+        AsyncTask<void>@ waiting;
+        AsyncTask<void>@ failed;
+        void Groups() {
+            AsyncTask<void>@ cancelled = Async::Delay(100);
+            cancelled.Cancel();
+            AsyncTask<void>@ pending = Async::Delay(10);
+            array<AsyncTask<void>@> empty;
+            AsyncTask<void>@ bad = Async::Any(empty);
+            array<AsyncTask<void>@> a = {cancelled,pending};
+            array<AsyncTask<void>@> b = {cancelled,bad};
+            @waiting = Async::All(a);
+            @failed = Async::All(b);
+        }
+        void Verify() {
+            if (!waiting.IsRunning() || !failed.IsFailed()) { int zero=0; int bad=5/zero; }
+        }
         void Observe() {
             AsyncTask<void>@ child = Async::Delay(100);
             array<AsyncTask<void>@> tasks = {child, child};
@@ -308,6 +326,12 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         api.OwnerStatus(manager,owner,&fault,&slow) != CKAS_OK || fault || slow ||
         (managed.Outstanding = managed.PerOwner = 4, api.ConfigureManaged(manager,&managed)) != CKAS_OK ||
         start("Observe") != asEXECUTION_FINISHED ||
+        api.Gate(manager,owner,73,FALSE) != CKAS_OK || start() != asEXECUTION_EXCEPTION ||
+        api.Gate(manager,owner,74,TRUE) == CKAS_OK || api.Gate(manager,owner,73,TRUE) != CKAS_OK ||
+        (managed.Outstanding = managed.PerOwner = 16, managed.ResumeBudgetMs=100, api.ConfigureManaged(manager,&managed)) != CKAS_OK ||
+        start("Groups") != asEXECUTION_FINISHED ||
+        context->GetManagerByGuid(kScriptManagerGuid)->PreProcess() != CK_OK ||
+        start("Verify") != asEXECUTION_FINISHED ||
         api.DrainOwner(manager,owner) == CKAS_OK ||
         api.UnloadModule(manager,load.ModuleName,nullptr) == CKAS_OK ||
         api.StopOwner(manager,owner) != CKAS_OK || start() != asEXECUTION_EXCEPTION ||

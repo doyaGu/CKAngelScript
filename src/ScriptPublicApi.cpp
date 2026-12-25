@@ -554,6 +554,20 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptBindAsyncOwner(
     } catch (...) { return CKAS_INVALIDSTATE; }
 }
 
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptGateAsyncOwner(
+    CKAngelScript *handle, CKAS_AsyncOwnerHandle owner, unsigned long long group, CKBOOL enabled) {
+    auto *manager = FromPublicHandle(handle);
+    auto *scheduler = manager ? manager->GetAsyncScheduler() : nullptr;
+    return scheduler && scheduler->Gate(owner, group, enabled != 0) ? CKAS_OK : CKAS_INVALIDSTATE;
+}
+
+extern "C" CKAS_API const char *CKAngelScriptAsyncOwnerDiagnostic(
+    CKAngelScript *handle, CKAS_AsyncOwnerHandle owner) {
+    auto *manager = FromPublicHandle(handle);
+    auto *scheduler = manager ? manager->GetAsyncScheduler() : nullptr;
+    return scheduler ? scheduler->Diagnostic(owner) : nullptr;
+}
+
 extern "C" CKAS_API CKAS_STATUS CKAngelScriptStopAsyncOwner(
     CKAngelScript *handle, CKAS_AsyncOwnerHandle owner) {
     auto *manager = FromPublicHandle(handle);

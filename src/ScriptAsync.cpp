@@ -1422,15 +1422,19 @@ void ScriptAsyncTaskBase::AdvanceAll() {
     }
 
     bool allComplete = true;
+    const bool managed = m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId);
+    const ScriptAsyncTaskBase *cancelled = nullptr;
     for (ScriptAsyncTaskBase *child : m_Children) {
         if (!child) {
             Fail("Async::All received a null task.");
             return;
         }
+        if (managed && child->IsCancelled()) {
+            if (!cancelled) cancelled = child;
+            continue;
+        }
         if (child->IsFailed() || child->IsCancelled()) {
-            if (child->IsCancelled() && m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))
-                CancelWithReason(child->Error());
-            else Fail(child->Error());
+            Fail(child->Error());
             return;
         }
         if (!child->IsCompleted()) {
@@ -1439,6 +1443,10 @@ void ScriptAsyncTaskBase::AdvanceAll() {
     }
     if (!allComplete) {
         SetState(ScriptAsyncTaskState::Running);
+        return;
+    }
+    if (cancelled) {
+        CancelWithReason(cancelled->Error());
         return;
     }
     if (m_SubTypeId == asTYPEID_VOID) {
@@ -1693,6 +1701,23 @@ ScriptAsyncOwnerId ScriptAsyncScheduler::BindManagedOwner() {
     return id;
 }
 
+bool ScriptAsyncScheduler::Gate(ScriptAsyncOwnerId owner, unsigned long long group, bool enabled) {
+    auto entry = m_Status.find(owner);
+    if (!group || entry == m_Status.end() || !m_ManagedOwners.at(owner)) return false;
+    auto &status = entry->second;
+    if (status.group && status.group != group) return false;
+    for (auto &active : m_ActiveOwners)
+        if (active.second == owner) return false;
+    status.group = group;
+    status.enabled = enabled;
+    return true;
+}
+
+const char *ScriptAsyncScheduler::Diagnostic(ScriptAsyncOwnerId owner) const {
+    auto it = m_Status.find(owner);
+    return it == m_Status.end() ? nullptr : it->second.diagnostic.c_str();
+}
+
 bool ScriptAsyncScheduler::CloseManagedOwner(ScriptAsyncOwnerId id) {
     auto it = m_ManagedOwners.find(id);
     if (it == m_ManagedOwners.end()) return false;
@@ -1734,7 +1759,7 @@ bool ScriptAsyncScheduler::CanControl(ScriptAsyncOwnerId target) const {
     auto script = module && m_Manager ? m_Manager->GetCachedScript(module->GetName()) : nullptr;
     if (!script || !script->managedFiles) return !HasManagedOwner(target);
     auto bound = m_ManagedOwners.find(target);
-    return bound != m_ManagedOwners.end() && bound->second && script->asyncOwner == target;
+    return bound != m_ManagedOwners.end() && bound->second && m_Status.at(target).enabled && script->asyncOwner == target;
 }
 
 // Compute the least set of tasks with an independent way to make progress.
@@ -1766,7 +1791,7 @@ bool ScriptAsyncScheduler::CanProgress(asIScriptContext *caller, ScriptAsyncTask
             for (auto *child : t->m_Children) {
                 if (!child) continue;
                 if (child->IsDone()) {
-                    if (all ? !child->IsCompleted() :
+                    if (all ? child->IsFailed() :
                         (t->Kind() == ScriptAsyncTaskKind::Race || child->IsCompleted())) progress = true;
                     continue;
                 }
@@ -1789,6 +1814,38 @@ bool ScriptAsyncScheduler::CanProgress(asIScriptContext *caller, ScriptAsyncTask
         }
     }
     return false;
+}
+
+std::string ScriptAsyncScheduler::WaitPath(asIScriptContext *caller, ScriptAsyncTaskBase *target) const {
+    using Task = ScriptAsyncTaskBase;
+    std::vector<Task *> queue{target};
+    std::unordered_map<Task *, Task *> from{{target,nullptr}};
+    auto describe = [](Task *task) {
+        auto where = task->m_Origin;
+        if (task->m_Context) {
+            const char *section = nullptr;
+            int col = 0, row = task->m_Context->GetLineNumber(0, &col, &section);
+            if (section) where = fmt::format("{}:{}:{}", section, row, col);
+        }
+        return fmt::format("task {} ({})", task->m_TaskNumber, where);
+    };
+    for (size_t i=0; i<queue.size(); ++i) {
+        auto *task = queue[i];
+        if (task->m_Context == caller) {
+            std::vector<Task *> path;
+            for (auto *p=task; p; p=from.at(p)) path.push_back(p);
+            std::string line = describe(task);
+            for (auto it=path.rbegin(); it!=path.rend(); ++it) line += " -> " + describe(*it);
+            return line;
+        }
+        auto add = [&](Task *next) {
+            if (next && !next->IsDone() && from.emplace(next,task).second) queue.push_back(next);
+        };
+        auto wait = m_Waits.find(task->m_Context);
+        if (wait != m_Waits.end()) add(wait->second.Task);
+        for (auto *child : task->m_Children) add(child);
+    }
+    return describe(target);
 }
 
 bool ScriptAsyncScheduler::CanAwait(asIScriptContext *ctx, ScriptAsyncOwnerId target) const {
@@ -1919,18 +1976,24 @@ void ScriptAsyncScheduler::Track(ScriptAsyncTaskBase *task) {
         auto cached = module ? m_Manager->GetCachedScript(module->GetName()) : nullptr;
         if (cached && cached->managedFiles) {
             const auto bound = m_ManagedOwners.find(cached->asyncOwner);
-            if (bound == m_ManagedOwners.end() || !bound->second ||
+            if (bound == m_ManagedOwners.end() || !bound->second || !m_Status.at(cached->asyncOwner).enabled ||
                 (task->OwnerId() && task->OwnerId() != cached->asyncOwner)) {
                 activeContext->SetException("Managed async owner is unavailable.");
                 task->Fail("Missing or stopped managed owner.");
                 return;
             }
             task->SetOwnerId(cached->asyncOwner);
+            const char *section = nullptr;
+            int column = 0;
+            int line = activeContext->GetLineNumber(0, &column, &section);
+            task->m_TaskNumber = ++m_NextTask;
+            task->m_Origin = fmt::format("{}:{}:{}", section ? section : module->GetName(), line, column);
+            const auto group = m_Status.at(task->OwnerId()).group;
             unsigned total = 0, own = 0;
             for (auto *live : m_Tasks) {
                 if (!live || !HasManagedOwner(live->OwnerId())) continue;
                 ++total;
-                own += live->OwnerId() == task->OwnerId();
+                own += group ? m_Status.at(live->OwnerId()).group == group : live->OwnerId() == task->OwnerId();
             }
             if (total >= m_Total || own >= m_PerOwner) {
                 task->Fail("Managed async quota exceeded.");
@@ -1972,16 +2035,25 @@ void ScriptAsyncScheduler::Tick() {
     // the first task per owner, even when one resume consumes the whole frame.
     auto next = queues.upper_bound(m_LastOwner);
     double elapsed = 0;
-    for (unsigned n = 0; !queues.empty() && n < 1024 && elapsed < m_ResumeMs; ++n) {
+    std::map<std::pair<bool, unsigned long long>, unsigned> dispatches;
+    for (unsigned n = 0; !queues.empty() && n < 256 && elapsed < m_ResumeMs;) {
         if (next == queues.end()) next = queues.begin();
         auto current = next++;
         auto owner = current->first;
         auto &queue = current->second.tasks;
         auto status = m_Status.find(owner);
-        if (status == m_Status.end() || !m_ManagedOwners.at(owner)) {
+        if (status == m_Status.end() || !m_ManagedOwners.at(owner) || !status->second.enabled) {
             queues.erase(current);
             continue;
         }
+        auto group = status->second.group;
+        auto &used = dispatches[{group != 0, group ? group : owner}];
+        if (used >= 64) {
+            queues.erase(current);
+            continue;
+        }
+        ++used;
+        ++n;
         auto &cursor = status->second.cursor;
         if (cursor >= queue.size()) cursor = 0;
         auto *task = queue[cursor++];
@@ -1992,8 +2064,11 @@ void ScriptAsyncScheduler::Tick() {
         elapsed += ms;
         auto &result = m_Status.at(owner);
         if (ms >= m_SlowMs) ++result.slow;
+        if (ms >= m_SlowMs || task->IsFailed())
+            result.diagnostic = fmt::format("owner {} task {} at {} took {:.3f} ms {}", owner,
+                task->m_TaskNumber, task->m_Origin, ms, task->Error());
         if (task->m_Critical && task->IsFailed()) result.failed = true;
-        if (++current->second.dispatched >= std::min<size_t>(128, queue.size()))
+        if (++current->second.dispatched >= queue.size())
             queues.erase(current);
     }
     RemoveFinishedTrackedTasks();
@@ -2017,9 +2092,7 @@ bool ScriptAsyncScheduler::WaitForTask(asIScriptContext *context,
         return false;
     }
     if (!CanProgress(context, task)) {
-        auto *fn = context->GetFunction();
-        error = fmt::format("Managed wait cycle at {}:{} (owner {})",
-                            fn ? fn->GetDeclaration() : "<unknown>", context->GetLineNumber(), task->OwnerId());
+        error = "Managed wait cycle: " + WaitPath(context, task);
         return false;
     }
     ForgetContext(context);
@@ -2057,7 +2130,7 @@ ScriptAsyncScheduler::ResumeState ScriptAsyncScheduler::PrepareContextResume(asI
     }
     if (!task->IsDone()) {
         if (!CanProgress(context, task)) {
-            error = fmt::format("Managed wait lost its final exit at line {}", context->GetLineNumber());
+            error = "Managed wait lost its final exit: " + WaitPath(context, task);
             ReleaseWaitRecord(record);
             m_Waits.erase(it);
             return ResumeState::Failed;

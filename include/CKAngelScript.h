@@ -918,6 +918,12 @@ CKAS_API CKAS_STATUS CKAngelScriptReadAsyncOwner(CKAngelScript *, CKAS_AsyncOwne
                                                 CKBOOL *failed, CKDWORD *slowResumes);
 CKAS_API CKAS_STATUS CKAngelScriptBindAsyncOwner(CKAngelScript *, const char *moduleName,
                                                 CKDWORD generation, CKAS_AsyncOwnerHandle *out);
+/* Main-thread admission gate. Equal nonzero quota groups share limits across generations.
+ * Closing the reversible gate fails while this owner is executing. Stop is irreversible. */
+CKAS_API CKAS_STATUS CKAngelScriptGateAsyncOwner(CKAngelScript *, CKAS_AsyncOwnerHandle,
+                                                unsigned long long quotaGroup, CKBOOL enabled);
+/* Last slow resume or failure. Borrowed until the next scheduler action. */
+CKAS_API const char *CKAngelScriptAsyncOwnerDiagnostic(CKAngelScript *, CKAS_AsyncOwnerHandle);
 CKAS_API CKAS_STATUS CKAngelScriptStopAsyncOwner(CKAngelScript *, CKAS_AsyncOwnerHandle owner);
 CKAS_API CKAS_STATUS CKAngelScriptDrainAsyncOwner(CKAngelScript *, CKAS_AsyncOwnerHandle owner);
 CKAS_API CKAS_STATUS CKAngelScriptInitializeManagedModule(

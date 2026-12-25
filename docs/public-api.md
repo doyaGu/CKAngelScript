@@ -481,6 +481,11 @@ module generation at activation. Treat its output as an opaque capability.
 Calls from that module and tasks spawned by it inherit this owner.
 Synchronous managed calls cannot await a task, including a completed task.
 
+Before dispatch, use `CKAngelScriptGateAsyncOwner` with the same nonzero
+quota group for all generations of a Mod. A disabled owner cannot schedule
+or resume work. Gating fails while the owner is executing. The group cannot
+be changed after assignment. Copy the latest borrowed diagnostic from
+`CKAngelScriptAsyncOwnerDiagnostic` before another scheduler operation.
 Close admission with `CKAngelScriptStopAsyncOwner`, then call
 `CKAngelScriptDrainAsyncOwner` outside script execution at a safe point.
 Drain cancels tracked work and invalidates the capability. If called while

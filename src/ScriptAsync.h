@@ -157,6 +157,8 @@ private:
     ScriptAsyncStoredValue m_Result;
     std::string m_Error;
 
+    unsigned long long m_TaskNumber = 0;
+    std::string m_Origin;
     int m_DelayFrames = 0;
     asIScriptFunction *m_Function = nullptr;
     asIScriptContext *m_Context = nullptr;
@@ -199,6 +201,8 @@ public:
     bool OwnerStatus(ScriptAsyncOwnerId id, bool &failed, unsigned &slow) const;
     bool CanControl(ScriptAsyncOwnerId target) const;
     ScriptAsyncOwnerId BindManagedOwner();
+    bool Gate(ScriptAsyncOwnerId, unsigned long long, bool);
+    const char *Diagnostic(ScriptAsyncOwnerId) const;
     bool CloseManagedOwner(ScriptAsyncOwnerId id);
     bool DrainManagedOwner(ScriptAsyncOwnerId id);
     bool HasManagedOwner(ScriptAsyncOwnerId id) const { return m_ManagedOwners.count(id) != 0; }
@@ -250,7 +254,12 @@ private:
 
     ScriptManager *m_Manager = nullptr;
     bool CanProgress(asIScriptContext *, ScriptAsyncTaskBase *) const;
+    std::string WaitPath(asIScriptContext *, ScriptAsyncTaskBase *) const;
+    unsigned long long m_NextTask = 0;
     struct ManagedStatus {
+        unsigned long long group = 0;
+        bool enabled = true;
+        std::string diagnostic;
         bool failed = false;
         unsigned slow = 0;
         size_t cursor = 0;
