@@ -139,6 +139,9 @@ struct CachedScript : ICachedScript {
     std::vector<unsigned char> sectionHasCode;
     std::vector<ScriptIncludeEdge> includeEdges;
     bool managedFiles = false;
+    bool initializationAttempted = false;
+    bool mappedIncludes = false;
+    std::unordered_map<std::string, std::string> managedIncludes;
     bool sourceSnapshotSections = false;
     ScriptMetadata metadata;
 

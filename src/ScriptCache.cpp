@@ -127,7 +127,7 @@ struct BuildIncludeContext {
     std::unordered_map<std::string, SnapshotSection> Sections;
     std::vector<ScriptIncludeEdge> *IncludeEdges = nullptr;
     std::string PackageRoot;
-    bool Managed = false;
+    const CachedScript *Managed = nullptr;
     bool UseSnapshotSections = false;
 };
 
@@ -169,8 +169,17 @@ int RecordingIncludeCallback(const char *include,
         return r;
     }
 
-    const std::string key = context->Managed ? ScriptSourcePaths::NormalizeSectionName(include)
-                                             : ScriptSourcePaths::ResolveSnapshotIncludeName(include, from);
+    std::string key;
+    if (!context->Managed) {
+        key = ScriptSourcePaths::ResolveSnapshotIncludeName(include, from);
+    } else if (!context->Managed->mappedIncludes) {
+        key = include ? include : "";
+    } else {
+        const auto &mapping = context->Managed->managedIncludes;
+        const auto alias = mapping.find(include ? include : "");
+        if (alias != mapping.end())
+            key = alias->second;
+    }
     const auto it = context->Sections.find(key);
     if (it == context->Sections.end()) {
         asIScriptEngine *engine = builder->GetEngine();
@@ -547,10 +556,6 @@ bool CachedScript::Build(asIScriptEngine *engine) {
         return false;
     }
 
-    // We will only initialize the global variables once we're
-    // ready to execute, so disable the automatic initialization
-    // m_ScriptEngine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, false);
-
     if (!HasValidSectionLayout(*this)) {
         engine->WriteMessage(name.c_str(), 0, 0, asMSGTYPE_ERROR, "[CachedScript] Invalid section cache layout");
         return false;
@@ -561,14 +566,14 @@ bool CachedScript::Build(asIScriptEngine *engine) {
     includeEdges.clear();
     BuildIncludeContext includeContext;
     includeContext.IncludeEdges = &includeEdges;
-    includeContext.Managed = managedFiles;
+    includeContext.Managed = managedFiles ? this : nullptr;
     includeContext.UseSnapshotSections = sourceSnapshotSections;
     if (sourceSnapshotSections) {
         for (const auto &section : sections) {
             SnapshotSection snapshotSection;
             snapshotSection.Name = std::get<0>(section);
             snapshotSection.Code = std::get<1>(section);
-            includeContext.Sections[ScriptSourcePaths::NormalizeSectionName(snapshotSection.Name)] =
+            includeContext.Sections[managedFiles ? snapshotSection.Name : ScriptSourcePaths::NormalizeSectionName(snapshotSection.Name)] =
                 std::move(snapshotSection);
         }
     }
@@ -650,7 +655,30 @@ bool CachedScript::Build(asIScriptEngine *engine) {
     }
 
     // Build the module
-    r = builder.BuildModule();
+    if (managedFiles) {
+        // The engine property is shared with ordinary hosts. Limit the scope
+        // to the build and restore it even on compiler or callback failure.
+        constexpr auto prop = asEP_INIT_GLOBAL_VARS_AFTER_BUILD;
+        struct RestoreInit {
+            asIScriptEngine *engine;
+            asPWORD previous;
+            bool active = true;
+            bool Restore() {
+                active = engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, previous) < 0;
+                return !active;
+            }
+            ~RestoreInit() { if (active) Restore(); }
+        } restore{engine, engine->GetEngineProperty(prop)};
+        if (engine->SetEngineProperty(prop, false) < 0) {
+            discardBuilderModule();
+            return false;
+        }
+        r = builder.BuildModule();
+        if (!restore.Restore())
+            r = asERROR;
+    } else {
+        r = builder.BuildModule();
+    }
     if (r < 0) {
         discardBuilderModule();
         engine->WriteMessage(name.c_str(), 0, 0, asMSGTYPE_ERROR, "[CachedScript] Failed to build module");

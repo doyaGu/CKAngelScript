@@ -35,7 +35,7 @@ typedef struct CKAngelScript CKAngelScript;
 /* A host may explicitly enable a reviewed extension for managed modules. */
 #define CKAS_MANAGED_ACCESS_MASK 0x40000000u
 #if ANGELSCRIPT_VERSION != 23900
-#error "CKAngelScript API 8 requires AngelScript 2.39.0 headers"
+#error "CKAngelScript API 9 requires AngelScript 2.39.0 headers"
 #endif
 
 #ifdef __cplusplus
@@ -96,7 +96,9 @@ typedef enum CKAS_FEATURE {
     CKAS_FEATURE_MODULE_GRAPH = 24,
     CKAS_FEATURE_MODULE_FINGERPRINT = 25,
     CKAS_FEATURE_GC_SUPPRESSION = 26,
-    CKAS_FEATURE_MANAGED_FILES = 27
+    CKAS_FEATURE_MANAGED_FILES = 27,
+    CKAS_FEATURE_MANAGED_INITIALIZATION = 28,
+    CKAS_FEATURE_MANAGED_INCLUDES = 29
 } CKAS_FEATURE;
 
 typedef enum CKAS_EXECUTIONSTATE {
@@ -881,6 +883,20 @@ CKAS_API CKAS_STATUS CKAngelScriptArrayClear(void *array);
 CKAS_API CKAS_STATUS CKAngelScriptLoadManagedModule(CKAngelScript *angelScript,
                                                    const CKAngelScriptLoadOptions *options,
                                                    CKAngelScriptResult *result);
+/* Both managed entry points defer global initialization. Reflect first,
+ * then initialize that generation once, or unload it without running globals. */
+typedef struct CKAngelScriptManagedInclude {
+    CKDWORD Size;
+    const char *Spelling;    /* exact UTF-8 spelling inside the include quotes */
+    const char *SectionName; /* exact name in the host's prevalidated snapshot */
+} CKAngelScriptManagedInclude;
+
+CKAS_API CKAS_STATUS CKAngelScriptLoadMappedManagedModule(
+    CKAngelScript *angelScript, const CKAngelScriptLoadOptions *options,
+    const CKAngelScriptManagedInclude *includes, size_t count, CKAngelScriptResult *result);
+CKAS_API CKAS_STATUS CKAngelScriptInitializeManagedModule(
+    CKAngelScript *angelScript, const char *moduleName, CKDWORD generation, CKAngelScriptResult *result);
+
 CKAS_API CKAS_STATUS CKAngelScriptLoadModule(CKAngelScript *angelScript,
                                              const CKAngelScriptLoadOptions *options,
                                              CKAngelScriptResult *result);

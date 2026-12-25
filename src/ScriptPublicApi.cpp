@@ -53,6 +53,8 @@ extern "C" CKAS_API CKBOOL CKAngelScriptHasFeature(CKAS_FEATURE feature) {
         case CKAS_FEATURE_MODULE_FINGERPRINT:
         case CKAS_FEATURE_GC_SUPPRESSION:
         case CKAS_FEATURE_MANAGED_FILES:
+        case CKAS_FEATURE_MANAGED_INITIALIZATION:
+        case CKAS_FEATURE_MANAGED_INCLUDES:
             return TRUE;
         default:
             return FALSE;
@@ -474,6 +476,24 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptLoadManagedModule(CKAngelScript *an
     if (!manager) return StoreInvalidPublicHandleResult(result);
     return options ? manager->LoadModule(*options, result, true)
                    : manager->StoreApiResult(result, CKAS_INVALIDARGUMENT, 0, "Options required.");
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptLoadMappedManagedModule(
+    CKAngelScript *angelScript, const CKAngelScriptLoadOptions *options,
+    const CKAngelScriptManagedInclude *includes, size_t count, CKAngelScriptResult *result) {
+    ScriptManager *manager = FromPublicHandle(angelScript);
+    if (!manager) return StoreInvalidPublicHandleResult(result);
+    if (!options || (!includes && count))
+        return manager->StoreApiResult(result, CKAS_INVALIDARGUMENT, 0, "Missing managed input.");
+    const CKAngelScriptManagedInclude empty{};
+    return manager->LoadModule(*options, result, true, includes ? includes : &empty, count);
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptInitializeManagedModule(
+    CKAngelScript *angelScript, const char *name, CKDWORD generation, CKAngelScriptResult *result) {
+    ScriptManager *manager = FromPublicHandle(angelScript);
+    return manager ? manager->InitializeManagedModule(name, generation, result)
+                   : StoreInvalidPublicHandleResult(result);
 }
 
 extern "C" CKAS_API CKAS_STATUS CKAngelScriptLoadModule(CKAngelScript *angelScript,

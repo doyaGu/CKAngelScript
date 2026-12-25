@@ -6,6 +6,7 @@
 #include <tuple>
 #include <vector>
 
+#include "CKAngelScript.h"
 #include "ScriptCache.h"
 #include "ScriptModuleReplacer.h"
 
@@ -43,7 +44,8 @@ public:
         ScriptModuleMutationOrigin Origin = ScriptModuleMutationOrigin::Public;
     };
 
-    CKAS_STATUS Load(MutationContext &context, const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result, bool managedFiles = false);
+    CKAS_STATUS Load(MutationContext &context, const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result, bool managedFiles = false,
+                     const CKAngelScriptManagedInclude *includes = nullptr, size_t count = 0);
     CKAS_STATUS Compile(MutationContext &context,
                         const char *moduleName,
                         const char *scriptCode,

@@ -4,6 +4,26 @@ External plugins use the C ABI declared in `include/CKAngelScript.h`. The ABI is
 
 For C++ callers, the same header provides `CKAngelScriptApi`, a small non-owning wrapper over the C functions, plus move-only RAII wrappers for object/function/method/execution handles.
 
+## API 9 managed snapshots
+
+Check API version 9, the managed files, initialization and includes features,
+and the corresponding symbols before using this opt-in workflow. Ordinary
+API 8 modules keep their existing include and global initialization behavior.
+
+1. Load an in-memory module with `CKAngelScriptLoadManagedModule` for exact
+   section names or `CKAngelScriptLoadMappedManagedModule` for an authoritative
+   host mapping. The latter borrows the table only for the load. Keys are raw
+   UTF-8 include spellings, relative to the host's common source root. Values
+   are exact snapshot section names. The host validates paths and chooses the
+   Unicode normalization. Unmapped spellings never fall back to disk.
+2. Reflect the compiled module and verify its declarations. Discard a rejected
+   generation with the normal unload operation. Imported functions fail the
+   build before global initialization.
+3. Pass the module name and its generation to
+   `CKAngelScriptInitializeManagedModule` before constructing objects or calling
+   script code. Initialization can be attempted once. Unload on failure.
+   Serialize module mutation on the host thread as for other builds.
+
 ## Upgrading to 0.6.0
 
 CKAngelScript API 8 requires AngelScript 2.39.0. Rebuild native extensions with

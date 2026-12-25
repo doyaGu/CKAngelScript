@@ -39,6 +39,8 @@ struct PublicApiSymbols {
     decltype(&CKAngelScriptGetApiVersion) GetApiVersion = nullptr;
     decltype(&CKGetAngelScript) GetAngelScript = nullptr;
     decltype(&CKAngelScriptLoadManagedModule) LoadManaged = nullptr;
+    decltype(&CKAngelScriptLoadMappedManagedModule) LoadMapped = nullptr;
+    decltype(&CKAngelScriptInitializeManagedModule) Initialize = nullptr;
     decltype(&CKAngelScriptHasFeature) HasFeature = nullptr;
     decltype(&CKAngelScriptBorrowEngine) BorrowEngine = nullptr;
     decltype(&CKAngelScriptBeginGarbageCollectionSuppression) BeginGcSuppression = nullptr;
@@ -111,6 +113,8 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(InitFunctionExecutionOptions, CKAngelScriptInitFunctionExecutionOptions)
         CKAS_RESOLVE_SYMBOL(InitExecutionStepOptions, CKAngelScriptInitExecutionStepOptions)
         CKAS_RESOLVE_SYMBOL(LoadManaged, CKAngelScriptLoadManagedModule)
+        CKAS_RESOLVE_SYMBOL(LoadMapped, CKAngelScriptLoadMappedManagedModule)
+        CKAS_RESOLVE_SYMBOL(Initialize, CKAngelScriptInitializeManagedModule)
         CKAS_RESOLVE_SYMBOL(LoadModule, CKAngelScriptLoadModule)
         CKAS_RESOLVE_SYMBOL(UnloadModule, CKAngelScriptUnloadModule)
         CKAS_RESOLVE_SYMBOL(GetModuleGeneration, CKAngelScriptGetModuleGeneration)
@@ -153,6 +157,103 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         error = "Ordinary module lost file access.";
         return false;
     }
+    asIScriptEngine *engine = nullptr;
+    if (api.BorrowEngine(manager, &engine, nullptr) != CKAS_OK || !engine)
+        return false;
+    const auto originalInit = engine->GetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD);
+    load.ModuleName = "__CKAS_ManagedProbe";
+    load.Code = "int Init() { return 42; } int started = Init();";
+    if (api.LoadManaged(manager, &load, nullptr) != CKAS_OK)
+        return false;
+    auto *pending = engine->GetModule(load.ModuleName, asGM_ONLY_IF_EXISTS);
+    auto *started = pending ? static_cast<int *>(pending->GetAddressOfGlobalVar(
+        pending->GetGlobalVarIndexByName("started"))) : nullptr;
+    if (!started || *started == 42) {
+        error = "Managed globals ran before host reflection.";
+        return false;
+    }
+    if (api.UnloadModule(manager, load.ModuleName, nullptr) != CKAS_OK ||
+        engine->GetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD) != originalInit)
+        return false;
+    if (!api.HasFeature(CKAS_FEATURE_MANAGED_INITIALIZATION) ||
+        !api.HasFeature(CKAS_FEATURE_MANAGED_INCLUDES))
+        return false;
+    // A rejected reflection result can discard a generation without running globals.
+    CKAngelScriptResult detail{};
+    api.InitResult(&detail);
+    load.Code = "import void Imported() from \"unbound\"; int x = 1;";
+    if (api.LoadManaged(manager, &load, &detail) != CKAS_COMPILEERROR ||
+        !detail.ErrorMessage || std::string(detail.ErrorMessage).find("Imported") == std::string::npos ||
+        engine->GetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD) != originalInit) {
+        error = "Managed import diagnostic or build property mismatch.";
+        return false;
+    }
+    const char *spelling = "Cafe\xcc\x81.as";
+    const char *canonical = "scripts/Caf\xc3\xa9.as";
+    CKAngelScriptSourceSection units[] = {
+        {sizeof(CKAngelScriptSourceSection), "scripts/main.as",
+         "#include \"Cafe\xcc\x81.as\"\nint started = Init();", 0},
+        {sizeof(CKAngelScriptSourceSection), canonical, "int Init(){return 42;}", 0}};
+    CKAngelScriptManagedInclude map{sizeof(CKAngelScriptManagedInclude), spelling, canonical};
+    load.Code = nullptr;
+    load.Sections = units;
+    load.SectionCount = 2;
+    if (api.LoadMapped(manager, &load, nullptr, 0, nullptr) != CKAS_COMPILEERROR) {
+        error = "Missing host mapping was ignored.";
+        return false;
+    }
+    map.Spelling = "cafe\xcc\x81.as";
+    if (api.LoadMapped(manager, &load, &map, 1, nullptr) != CKAS_COMPILEERROR) {
+        error = "Managed include silently changed case.";
+        return false;
+    }
+    map.Spelling = spelling;
+    if (api.LoadMapped(manager, &load, &map, 1, nullptr) != CKAS_OK) {
+        error = "Exact host include mapping failed.";
+        return false;
+    }
+    auto generation = api.GetModuleGeneration(manager, load.ModuleName);
+    pending = engine->GetModule(load.ModuleName, asGM_ONLY_IF_EXISTS);
+    started = pending ? static_cast<int *>(pending->GetAddressOfGlobalVar(
+        pending->GetGlobalVarIndexByName("started"))) : nullptr;
+    if (!started || api.Initialize(manager, load.ModuleName, generation + 1, nullptr) != CKAS_INVALIDSTATE ||
+        *started == 42 || api.Initialize(manager, load.ModuleName, generation, nullptr) != CKAS_OK ||
+        *started != 42 || api.Initialize(manager, load.ModuleName, generation, nullptr) != CKAS_INVALIDSTATE ||
+        api.UnloadModule(manager, load.ModuleName, nullptr) != CKAS_OK) {
+        error = "Managed initialization was not generation-bound and single-shot.";
+        return false;
+    }
+    api.InitLoadOptions(&load);
+    load.ModuleName = "__CKAS_InitFailure";
+    load.Code = "int Init(){throw(\"initializer\"); return 0;} int started = Init();";
+    if (api.LoadManaged(manager, &load, nullptr) != CKAS_OK)
+        return false;
+    generation = api.GetModuleGeneration(manager, load.ModuleName);
+    if (api.Initialize(manager, load.ModuleName, generation, nullptr) != CKAS_EXECUTIONFAILED ||
+        api.Initialize(manager, load.ModuleName, generation, nullptr) != CKAS_INVALIDSTATE ||
+        api.UnloadModule(manager, load.ModuleName, nullptr) != CKAS_OK) {
+        error = "Failed initialization was retried or could not unload.";
+        return false;
+    }
+    if (engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, false) < 0)
+        return false;
+    load.Code = "int incomplete = ;";
+    const bool preserved = api.LoadManaged(manager, &load, nullptr) == CKAS_COMPILEERROR &&
+        !engine->GetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD);
+    if (engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, originalInit) < 0 || !preserved) {
+        error = "Failed managed build changed the host initialization policy.";
+        return false;
+    }
+    load.ModuleName = "__CKAS_OrdinaryInit";
+    load.Code = "int Init(){return 42;} int started = Init();";
+    if (api.LoadModule(manager, &load, nullptr) != CKAS_OK) return false;
+    auto *ordinary = engine->GetModule(load.ModuleName, asGM_ONLY_IF_EXISTS);
+    if (!ordinary || *static_cast<int *>(ordinary->GetAddressOfGlobalVar(
+            ordinary->GetGlobalVarIndexByName("started"))) != 42 ||
+        api.UnloadModule(manager, load.ModuleName, nullptr) != CKAS_OK) {
+        error = "Ordinary initialization changed.";
+        return false;
+    }
     load.ModuleName = "__CKAS_EnumWidths";
     load.Code = R"AS(
         enum Tiny : int8 { Small = -2 }
@@ -165,7 +266,8 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
             Normal Echo(Normal v) { return v; }
         }
     )AS";
-    if (api.LoadManaged(manager, &load, nullptr) != CKAS_OK) {
+    if (api.LoadManaged(manager, &load, nullptr) != CKAS_OK ||
+        api.Initialize(manager, load.ModuleName, api.GetModuleGeneration(manager, load.ModuleName), nullptr) != CKAS_OK) {
         error = "Could not compile enum width probe.";
         return false;
     }

@@ -1,6 +1,7 @@
 #include "ScriptManager.h"
 
-CKAS_STATUS ScriptManager::LoadModule(const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result, bool managedFiles) {
+CKAS_STATUS ScriptManager::LoadModule(const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result, bool managedFiles,
+                                    const CKAngelScriptManagedInclude *includes, size_t count) {
     ScriptModuleRegistry::MutationContext context = {
         *this,
         m_ModuleStateStore,
@@ -9,7 +10,23 @@ CKAS_STATUS ScriptManager::LoadModule(const CKAngelScriptLoadOptions &options, C
         m_ImportBinder,
         m_Diagnostics,
         m_PublicCallbackDepth};
-    return m_ModuleRegistry.Load(context, options, result, managedFiles);
+    return m_ModuleRegistry.Load(context, options, result, managedFiles, includes, count);
+}
+
+CKAS_STATUS ScriptManager::InitializeManagedModule(const char *name, CKDWORD generation,
+                                                  CKAngelScriptResult *result) {
+    if (!name || !*name)
+        return StoreApiResult(result, CKAS_INVALIDARGUMENT, 0, "Module name required.");
+    auto script = GetCachedScript(name);
+    if (m_PublicCallbackDepth || !script || !script->managedFiles || !script->module ||
+        script->initializationAttempted || GetModuleGeneration(name) != generation ||
+        GetModule(name) != script->module)
+        return StoreApiResult(result, CKAS_INVALIDSTATE, 0, "No pending managed generation.");
+    script->initializationAttempted = true;
+    const int code = script->module->ResetGlobalVars();
+    if (code < 0)
+        return StoreApiResult(result, CKAS_EXECUTIONFAILED, code, "Managed initialization failed.");
+    return StoreApiResult(result, CKAS_OK);
 }
 
 CKAS_STATUS ScriptManager::CompileModule(const char *moduleName,

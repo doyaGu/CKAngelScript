@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 #include <tuple>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -259,7 +260,8 @@ CKAS_STATUS ScriptModuleRegistry::ReplaceFromBytecode(MutationContext &context,
 
 CKAS_STATUS ScriptModuleRegistry::Load(MutationContext &context,
                                        const CKAngelScriptLoadOptions &options,
-                                       CKAngelScriptResult *result, bool managedFiles) {
+                                       CKAngelScriptResult *result, bool managedFiles,
+                                       const CKAngelScriptManagedInclude *includes, size_t count) {
     ScriptPublicOptions::LoadModuleRequest request;
     std::string errorMessage;
     CKAS_STATUS optionStatus = ScriptPublicOptions::DecodeLoadOptions(options, request, errorMessage);
@@ -301,13 +303,33 @@ CKAS_STATUS ScriptModuleRegistry::Load(MutationContext &context,
             if (!script->AddMemorySection(std::get<0>(section), std::get<1>(section)))
                 return context.Diagnostics.StoreResult(result, CKAS_INVALIDARGUMENT, 0, "Invalid section.");
         }
+        if (includes) {
+            script->mappedIncludes = true;
+            std::unordered_set<std::string> names;
+            for (const auto &section : request.Sections)
+                names.insert(std::get<0>(section));
+            for (size_t i = 0; i < count; ++i) {
+                const auto &mapping = includes[i];
+                if (mapping.Size < sizeof(mapping) || !mapping.Spelling || !*mapping.Spelling ||
+                    !mapping.SectionName || !names.count(mapping.SectionName) ||
+                    !script->managedIncludes.emplace(mapping.Spelling, mapping.SectionName).second)
+                    return context.Diagnostics.StoreResult(result, CKAS_INVALIDARGUMENT, 0,
+                                                           "Invalid managed include mapping.");
+            }
+        }
         std::vector<CapturedScriptMessage> messages;
         context.Diagnostics.BeginScriptMessageCapture();
         const bool built = script->Build(context.Manager.GetScriptEngine());
         const auto detail = context.Diagnostics.EndScriptMessageCapture(&messages);
-        if (!built || !script->module || script->module->GetImportedFunctionCount())
+        if (!built || !script->module)
             return context.Diagnostics.StoreResult(result, CKAS_COMPILEERROR, -1,
                 detail.empty() ? "Invalid managed module or native import." : detail, std::string(), &messages);
+        if (script->module->GetImportedFunctionCount()) {
+            const std::string message = std::string(request.ModuleName) + ": forbidden import " +
+                script->module->GetImportedFunctionDeclaration(0) + " from " +
+                script->module->GetImportedFunctionSourceModule(0);
+            return context.Diagnostics.StoreResult(result, CKAS_COMPILEERROR, -1, message);
+        }
         CacheScript(request.ModuleName, script);
         return CompleteSourceLoad(context, request.ModuleName, messages, result);
     }
