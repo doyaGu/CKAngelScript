@@ -30,7 +30,10 @@ typedef struct CKBehaviorContext CKBehaviorContext;
 typedef struct CKAngelScript CKAngelScript;
 
 // Extension callbacks and borrowed interfaces use the AngelScript C++ ABI.
-#define CKAS_API_VERSION 8
+#define CKAS_API_VERSION 9
+#define CKAS_MIN_COMPATIBLE_API_VERSION 8
+/* A host may explicitly enable a reviewed extension for managed modules. */
+#define CKAS_MANAGED_ACCESS_MASK 0x40000000u
 #if ANGELSCRIPT_VERSION != 23900
 #error "CKAngelScript API 8 requires AngelScript 2.39.0 headers"
 #endif
@@ -92,7 +95,8 @@ typedef enum CKAS_FEATURE {
     CKAS_FEATURE_MODULE_REPLACE_TRANSACTION = 23,
     CKAS_FEATURE_MODULE_GRAPH = 24,
     CKAS_FEATURE_MODULE_FINGERPRINT = 25,
-    CKAS_FEATURE_GC_SUPPRESSION = 26
+    CKAS_FEATURE_GC_SUPPRESSION = 26,
+    CKAS_FEATURE_MANAGED_FILES = 27
 } CKAS_FEATURE;
 
 typedef enum CKAS_EXECUTIONSTATE {
@@ -683,7 +687,8 @@ static inline CKBOOL CKAngelScriptLoadExtensionApi(CKAngelScriptExtensionApi *ap
         (CKAngelScriptGetModuleFingerprintProc)resolver(userData, "CKAngelScriptGetModuleFingerprint");
 
     if (!CKAngelScriptExtensionApiIsLoaded(api) ||
-        api->GetApiVersion() != CKAS_API_VERSION ||
+        api->GetApiVersion() < CKAS_MIN_COMPATIBLE_API_VERSION ||
+        api->GetApiVersion() > CKAS_API_VERSION ||
         !api->HasFeature(CKAS_FEATURE_ENGINE_EXTENSION) ||
         !api->HasFeature(CKAS_FEATURE_PUBLIC_STRUCT_INITIALIZERS) ||
         !api->HasFeature(CKAS_FEATURE_STATUS_TEXT) ||
@@ -870,6 +875,12 @@ CKAS_API CKAS_STATUS CKAngelScriptArrayRemoveAt(void *array, CKDWORD index);
 CKAS_API CKAS_STATUS CKAngelScriptArrayRemoveLast(void *array);
 CKAS_API CKAS_STATUS CKAngelScriptArrayClear(void *array);
 
+/* API 9. Feature MANAGED_FILES. Unique module name, in-memory Code or Sections.
+ * The caller provides its own file service. No ambient filesystem, native
+ * pointers, dynamic libraries, or unrestricted CK object graph is exposed. */
+CKAS_API CKAS_STATUS CKAngelScriptLoadManagedModule(CKAngelScript *angelScript,
+                                                   const CKAngelScriptLoadOptions *options,
+                                                   CKAngelScriptResult *result);
 CKAS_API CKAS_STATUS CKAngelScriptLoadModule(CKAngelScript *angelScript,
                                              const CKAngelScriptLoadOptions *options,
                                              CKAngelScriptResult *result);

@@ -138,6 +138,7 @@ struct CachedScript : ICachedScript {
     std::vector<std::tuple<std::string, std::string>> sections;
     std::vector<unsigned char> sectionHasCode;
     std::vector<ScriptIncludeEdge> includeEdges;
+    bool managedFiles = false;
     bool sourceSnapshotSections = false;
     ScriptMetadata metadata;
 

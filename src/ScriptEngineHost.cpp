@@ -343,6 +343,10 @@ int ScriptEngineHost::Setup(ScriptManager &manager, CKContext *context) {
         // Register the standard add-ons
         RegisterStdAddons(engine);
 
+        // Ordinary modules have bit 0. Managed modules get only the reviewed
+        // add-ons and explicit host capabilities, never raw engine handles.
+        const auto previousMask = engine->SetDefaultAccessMask(1u);
+
         // Register the native types
         RegisterNativePointer(engine);
         RegisterNativeBuffer(engine);
@@ -359,6 +363,7 @@ int ScriptEngineHost::Setup(ScriptManager &manager, CKContext *context) {
 
         // Register the Virtools API
         RegisterVirtools(engine);
+        engine->SetDefaultAccessMask(previousMask);
     }
 
     if (registration.HasFailures()) {
@@ -421,8 +426,10 @@ void ScriptEngineHost::RegisterStdAddons(asIScriptEngine *engine) {
     RegisterScriptWeakRef(engine);
     RegisterScriptDictionary(engine);
     RegisterScriptDateTime(engine);
+    const auto previousMask = engine->SetDefaultAccessMask(1u);
     RegisterScriptFile(engine);
     RegisterScriptFileSystem(engine);
+    engine->SetDefaultAccessMask(previousMask);
     RegisterScriptMath(engine);
     RegisterScriptMathComplex(engine);
     RegisterScriptGrid(engine);
@@ -465,7 +472,9 @@ int ScriptEngineHost::RegisterExtensionGroup(ScriptManager &manager,
     }
 
     const char *extensionError = nullptr;
+    const auto previousMask = engine->SetDefaultAccessMask(1u);
     code = extension.Register(engine, ToPublicHandle(&manager), extension.UserData, &extensionError);
+    engine->SetDefaultAccessMask(previousMask);
     const int namespaceCode = engine->SetDefaultNamespace(previousNamespace.c_str());
     const int endCode = engine->EndConfigGroup();
 

@@ -106,7 +106,7 @@ public:
     CKAS_STATUS BorrowActiveContext(asIScriptContext **outContext, CKAngelScriptResult *result = nullptr);
     CKAS_STATUS SetActiveContextException(const char *message, CKAngelScriptResult *result = nullptr);
 
-    CKAS_STATUS LoadModule(const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result = nullptr);
+    CKAS_STATUS LoadModule(const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result = nullptr, bool managedFiles = false);
     CKAS_STATUS CompileModule(const char *moduleName,
                                     const char *scriptCode,
                                     CKDWORD flags = CKAS_COMPILE_DEFAULT,

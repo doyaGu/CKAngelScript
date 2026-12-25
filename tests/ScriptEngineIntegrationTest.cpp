@@ -38,6 +38,7 @@ struct PublicApiSymbols {
     decltype(&CKAngelScriptCallObjectMethod) CallObjectMethod = nullptr;
     decltype(&CKAngelScriptGetApiVersion) GetApiVersion = nullptr;
     decltype(&CKGetAngelScript) GetAngelScript = nullptr;
+    decltype(&CKAngelScriptLoadManagedModule) LoadManaged = nullptr;
     decltype(&CKAngelScriptHasFeature) HasFeature = nullptr;
     decltype(&CKAngelScriptBorrowEngine) BorrowEngine = nullptr;
     decltype(&CKAngelScriptBeginGarbageCollectionSuppression) BeginGcSuppression = nullptr;
@@ -87,7 +88,7 @@ struct PublicApiSymbols {
     }
 
         CKAS_RESOLVE_SYMBOL(GetApiVersion, CKAngelScriptGetApiVersion)
-        static_assert(CKAS_API_VERSION == 8 && ANGELSCRIPT_VERSION == 23900);
+        static_assert(CKAS_API_VERSION == 9 && ANGELSCRIPT_VERSION == 23900);
         if (GetApiVersion() != CKAS_API_VERSION) {
             error = "CKAngelScript ABI mismatch before borrowing AngelScript interfaces.";
             return false;
@@ -109,6 +110,7 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(InitFunctionOptions, CKAngelScriptInitFunctionOptions)
         CKAS_RESOLVE_SYMBOL(InitFunctionExecutionOptions, CKAngelScriptInitFunctionExecutionOptions)
         CKAS_RESOLVE_SYMBOL(InitExecutionStepOptions, CKAngelScriptInitExecutionStepOptions)
+        CKAS_RESOLVE_SYMBOL(LoadManaged, CKAngelScriptLoadManagedModule)
         CKAS_RESOLVE_SYMBOL(LoadModule, CKAngelScriptLoadModule)
         CKAS_RESOLVE_SYMBOL(UnloadModule, CKAngelScriptUnloadModule)
         CKAS_RESOLVE_SYMBOL(GetModuleGeneration, CKAngelScriptGetModuleGeneration)
@@ -134,6 +136,23 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
     auto *manager = api.GetAngelScript(context);
     CKAngelScriptLoadOptions load{};
     api.InitLoadOptions(&load);
+    if (!api.HasFeature(CKAS_FEATURE_MANAGED_FILES)) return false;
+    load.ModuleName = "__CKAS_ManagedFiles";
+    for (const char *code : {"void Probe() { file f; }", "void Probe() { filesystem fs; }",
+                              "void Probe(CKContext@ c) {}", "void Probe(CKFile@ f) {}",
+                              "void Probe(CKPathManager@ p) {}", "#include \"absent.as\"\nvoid Probe() {}"}) {
+        load.Code = code;
+        if (api.LoadManaged(manager, &load, nullptr) != CKAS_COMPILEERROR) {
+            error = "Managed module accepted a restricted capability.";
+            return false;
+        }
+    }
+    load.Code = "void Probe() { file f; }";
+    if (api.LoadModule(manager, &load, nullptr) != CKAS_OK ||
+        api.UnloadModule(manager, load.ModuleName, nullptr) != CKAS_OK) {
+        error = "Ordinary module lost file access.";
+        return false;
+    }
     load.ModuleName = "__CKAS_EnumWidths";
     load.Code = R"AS(
         enum Tiny : int8 { Small = -2 }
@@ -146,7 +165,7 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
             Normal Echo(Normal v) { return v; }
         }
     )AS";
-    if (api.LoadModule(manager, &load, nullptr) != CKAS_OK) {
+    if (api.LoadManaged(manager, &load, nullptr) != CKAS_OK) {
         error = "Could not compile enum width probe.";
         return false;
     }

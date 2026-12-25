@@ -52,6 +52,7 @@ extern "C" CKAS_API CKBOOL CKAngelScriptHasFeature(CKAS_FEATURE feature) {
         case CKAS_FEATURE_MODULE_GRAPH:
         case CKAS_FEATURE_MODULE_FINGERPRINT:
         case CKAS_FEATURE_GC_SUPPRESSION:
+        case CKAS_FEATURE_MANAGED_FILES:
             return TRUE;
         default:
             return FALSE;
@@ -464,6 +465,15 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptArrayClear(void *array) {
     }
     scriptArray->Resize(0);
     return CKAS_OK;
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptLoadManagedModule(CKAngelScript *angelScript,
+                                                             const CKAngelScriptLoadOptions *options,
+                                                             CKAngelScriptResult *result) {
+    ScriptManager *manager = FromPublicHandle(angelScript);
+    if (!manager) return StoreInvalidPublicHandleResult(result);
+    return options ? manager->LoadModule(*options, result, true)
+                   : manager->StoreApiResult(result, CKAS_INVALIDARGUMENT, 0, "Options required.");
 }
 
 extern "C" CKAS_API CKAS_STATUS CKAngelScriptLoadModule(CKAngelScript *angelScript,

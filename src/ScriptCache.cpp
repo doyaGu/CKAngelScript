@@ -1,4 +1,5 @@
 #include "ScriptCache.h"
+#include "CKAngelScript.h"
 
 #include <algorithm>
 #include <climits>
@@ -126,6 +127,7 @@ struct BuildIncludeContext {
     std::unordered_map<std::string, SnapshotSection> Sections;
     std::vector<ScriptIncludeEdge> *IncludeEdges = nullptr;
     std::string PackageRoot;
+    bool Managed = false;
     bool UseSnapshotSections = false;
 };
 
@@ -167,7 +169,8 @@ int RecordingIncludeCallback(const char *include,
         return r;
     }
 
-    const std::string key = ScriptSourcePaths::ResolveSnapshotIncludeName(include, from);
+    const std::string key = context->Managed ? ScriptSourcePaths::NormalizeSectionName(include)
+                                             : ScriptSourcePaths::ResolveSnapshotIncludeName(include, from);
     const auto it = context->Sections.find(key);
     if (it == context->Sections.end()) {
         asIScriptEngine *engine = builder->GetEngine();
@@ -558,6 +561,7 @@ bool CachedScript::Build(asIScriptEngine *engine) {
     includeEdges.clear();
     BuildIncludeContext includeContext;
     includeContext.IncludeEdges = &includeEdges;
+    includeContext.Managed = managedFiles;
     includeContext.UseSnapshotSections = sourceSnapshotSections;
     if (sourceSnapshotSections) {
         for (const auto &section : sections) {
@@ -590,6 +594,14 @@ bool CachedScript::Build(asIScriptEngine *engine) {
     if (r < 0) {
         engine->WriteMessage(name.c_str(), 0, 0, asMSGTYPE_ERROR, "[CachedScript] Failed to create module");
         return false;
+    }
+
+    if (managedFiles) {
+        if (!sourceSnapshotSections || !builder.GetModule()) {
+            discardBuilderModule();
+            return false;
+        }
+        builder.GetModule()->SetAccessMask(CKAS_MANAGED_ACCESS_MASK);
     }
 
     // Add the script file. Snapshot sections use section[0] as the entry and

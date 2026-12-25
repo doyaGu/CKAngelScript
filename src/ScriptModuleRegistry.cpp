@@ -259,7 +259,7 @@ CKAS_STATUS ScriptModuleRegistry::ReplaceFromBytecode(MutationContext &context,
 
 CKAS_STATUS ScriptModuleRegistry::Load(MutationContext &context,
                                        const CKAngelScriptLoadOptions &options,
-                                       CKAngelScriptResult *result) {
+                                       CKAngelScriptResult *result, bool managedFiles) {
     ScriptPublicOptions::LoadModuleRequest request;
     std::string errorMessage;
     CKAS_STATUS optionStatus = ScriptPublicOptions::DecodeLoadOptions(options, request, errorMessage);
@@ -281,6 +281,36 @@ CKAS_STATUS ScriptModuleRegistry::Load(MutationContext &context,
                                                "AngelScript engine is not initialized.");
     }
     const bool replacingExisting = Has(context.Manager, request.ModuleName);
+    if (managedFiles) {
+        // Managed hosts stage each generation under a fresh name. Do not route
+        // through the legacy bytecode replacement or disk-backed include paths.
+        using Kind = ScriptPublicOptions::LoadSourceKind;
+        if (replacingExisting || request.Flags != CKAS_LOAD_DEFAULT ||
+            (request.SourceKind != Kind::Code && request.SourceKind != Kind::Sections)) {
+            return context.Diagnostics.StoreResult(result, CKAS_INVALIDARGUMENT, 0,
+                "Managed file policy requires a fresh in-memory module.");
+        }
+        auto script = std::make_shared<CachedScript>();
+        script->name = request.ModuleName;
+        script->managedFiles = true;
+        if (request.SourceKind == Kind::Code)
+            request.Sections.emplace_back(request.ModuleName, request.Code);
+        if (!script->SetSourceSnapshotSections(true))
+            return context.Diagnostics.StoreResult(result, CKAS_INVALIDARGUMENT, 0, "Invalid section layout.");
+        for (const auto &section : request.Sections) {
+            if (!script->AddMemorySection(std::get<0>(section), std::get<1>(section)))
+                return context.Diagnostics.StoreResult(result, CKAS_INVALIDARGUMENT, 0, "Invalid section.");
+        }
+        std::vector<CapturedScriptMessage> messages;
+        context.Diagnostics.BeginScriptMessageCapture();
+        const bool built = script->Build(context.Manager.GetScriptEngine());
+        const auto detail = context.Diagnostics.EndScriptMessageCapture(&messages);
+        if (!built || !script->module || script->module->GetImportedFunctionCount())
+            return context.Diagnostics.StoreResult(result, CKAS_COMPILEERROR, -1,
+                detail.empty() ? "Invalid managed module or native import." : detail, std::string(), &messages);
+        CacheScript(request.ModuleName, script);
+        return CompleteSourceLoad(context, request.ModuleName, messages, result);
+    }
     if (replacingExisting) {
         if (!ScriptApiSupport::HasPublicFlag(request.Flags, CKAS_LOAD_REPLACEEXISTING)) {
             return context.Diagnostics.StoreResult(result, CKAS_ALREADYEXISTS, 0, "Module already exists.");

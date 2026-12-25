@@ -43,7 +43,7 @@ public:
         ScriptModuleMutationOrigin Origin = ScriptModuleMutationOrigin::Public;
     };
 
-    CKAS_STATUS Load(MutationContext &context, const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result);
+    CKAS_STATUS Load(MutationContext &context, const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result, bool managedFiles = false);
     CKAS_STATUS Compile(MutationContext &context,
                         const char *moduleName,
                         const char *scriptCode,

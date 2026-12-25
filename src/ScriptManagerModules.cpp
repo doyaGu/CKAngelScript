@@ -1,6 +1,6 @@
 #include "ScriptManager.h"
 
-CKAS_STATUS ScriptManager::LoadModule(const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result) {
+CKAS_STATUS ScriptManager::LoadModule(const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result, bool managedFiles) {
     ScriptModuleRegistry::MutationContext context = {
         *this,
         m_ModuleStateStore,
@@ -9,7 +9,7 @@ CKAS_STATUS ScriptManager::LoadModule(const CKAngelScriptLoadOptions &options, C
         m_ImportBinder,
         m_Diagnostics,
         m_PublicCallbackDepth};
-    return m_ModuleRegistry.Load(context, options, result);
+    return m_ModuleRegistry.Load(context, options, result, managedFiles);
 }
 
 CKAS_STATUS ScriptManager::CompileModule(const char *moduleName,
