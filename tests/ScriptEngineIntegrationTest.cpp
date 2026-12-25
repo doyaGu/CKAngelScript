@@ -44,6 +44,7 @@ struct PublicApiSymbols {
     decltype(&CKAngelScriptReadAsyncOwner) OwnerStatus = nullptr;
     decltype(&CKAngelScriptBindAsyncOwner) BindOwner = nullptr;
     decltype(&CKAngelScriptGateAsyncOwner) Gate = nullptr;
+    decltype(&CKAngelScriptAsyncOwnerDiagnostic) Diagnostic = nullptr;
     decltype(&CKAngelScriptStopAsyncOwner) StopOwner = nullptr;
     decltype(&CKAngelScriptDrainAsyncOwner) DrainOwner = nullptr;
     decltype(&CKAngelScriptInitializeManagedModule) Initialize = nullptr;
@@ -124,6 +125,7 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(OwnerStatus, CKAngelScriptReadAsyncOwner)
         CKAS_RESOLVE_SYMBOL(BindOwner, CKAngelScriptBindAsyncOwner)
         CKAS_RESOLVE_SYMBOL(Gate, CKAngelScriptGateAsyncOwner)
+        CKAS_RESOLVE_SYMBOL(Diagnostic, CKAngelScriptAsyncOwnerDiagnostic)
         CKAS_RESOLVE_SYMBOL(StopOwner, CKAngelScriptStopAsyncOwner)
         CKAS_RESOLVE_SYMBOL(DrainOwner, CKAngelScriptDrainAsyncOwner)
         CKAS_RESOLVE_SYMBOL(Initialize, CKAngelScriptInitializeManagedModule)
@@ -277,6 +279,9 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
             AsyncTask<void>@ t = Async::Delay(20);
             t.FailOwner();
         }
+        AsyncTask<void>@ cycle;
+        void Loop() { Await(cycle); }
+        void BeginCycle() { @cycle = Async::Spawn(AsyncVoidFunc(Loop)); }
         AsyncTask<void>@ waiting;
         AsyncTask<void>@ failed;
         void Groups() {
@@ -315,6 +320,32 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         ctx->Release();
         return rc;
     };
+    auto sharedQuota = [&] {
+        auto peer = load;
+        peer.ModuleName = "__CKAS_AsyncPeer";
+        if (api.LoadManaged(manager, &peer, &detail) != CKAS_OK) return false;
+        const auto gen = api.GetModuleGeneration(manager, peer.ModuleName);
+        CKAS_AsyncOwnerHandle handle = 0;
+        if (api.Initialize(manager, peer.ModuleName, gen, nullptr) != CKAS_OK ||
+            api.BindOwner(manager, peer.ModuleName, gen, &handle) != CKAS_OK ||
+            api.Gate(manager, handle, 73, TRUE) != CKAS_OK) return false;
+        auto *ctx = engine->CreateContext();
+        if (!ctx) return false;
+        auto *fn = engine->GetModule(peer.ModuleName)->GetFunctionByName("Start");
+        const bool rejected = ctx->Prepare(fn) >= 0 && ctx->Execute() == asEXECUTION_EXCEPTION &&
+            ctx->GetExceptionString() && std::string(ctx->GetExceptionString()).find("quota") != std::string::npos;
+        ctx->Release();
+        return rejected && api.StopOwner(manager, handle) == CKAS_OK &&
+               api.DrainOwner(manager, handle) == CKAS_OK &&
+               api.UnloadModule(manager, peer.ModuleName, nullptr) == CKAS_OK;
+    };
+    auto cycleReported = [&] {
+        if (start("BeginCycle") != asEXECUTION_FINISHED ||
+            context->GetManagerByGuid(kScriptManagerGuid)->PreProcess() != CK_OK) return false;
+        auto text = api.Diagnostic(manager, owner);
+        return text && std::string(text).find("cycle") != std::string::npos &&
+               std::string(text).find(" -> ") != std::string::npos;
+    };
     if (api.BindOwner(manager,load.ModuleName,epoch,&owner) == CKAS_OK ||
         api.Initialize(manager,load.ModuleName,epoch,nullptr) != CKAS_OK ||
         start() != asEXECUTION_EXCEPTION ||
@@ -323,6 +354,7 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         api.BindOwner(manager,load.ModuleName,epoch,&other) == CKAS_OK || other ||
         start() != asEXECUTION_FINISHED ||
         start() != asEXECUTION_EXCEPTION ||
+        api.Gate(manager,owner,73,TRUE) != CKAS_OK || !sharedQuota() ||
         api.OwnerStatus(manager,owner,&fault,&slow) != CKAS_OK || fault || slow ||
         (managed.Outstanding = managed.PerOwner = 4, api.ConfigureManaged(manager,&managed)) != CKAS_OK ||
         start("Observe") != asEXECUTION_FINISHED ||
@@ -331,7 +363,7 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         (managed.Outstanding = managed.PerOwner = 16, managed.ResumeBudgetMs=100, api.ConfigureManaged(manager,&managed)) != CKAS_OK ||
         start("Groups") != asEXECUTION_FINISHED ||
         context->GetManagerByGuid(kScriptManagerGuid)->PreProcess() != CK_OK ||
-        start("Verify") != asEXECUTION_FINISHED ||
+        start("Verify") != asEXECUTION_FINISHED || !cycleReported() ||
         api.DrainOwner(manager,owner) == CKAS_OK ||
         api.UnloadModule(manager,load.ModuleName,nullptr) == CKAS_OK ||
         api.StopOwner(manager,owner) != CKAS_OK || start() != asEXECUTION_EXCEPTION ||
