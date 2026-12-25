@@ -411,12 +411,12 @@ void AwaitTask(ScriptAsyncTaskBase *task, void *outAddress, int outTypeId) {
         return;
     }
     if (!task) {
-        ctx->SetException("Await requires a valid AsyncTask.");
+        ctx->SetException("Await requires a valid AsyncTask.", scheduler->CanAwait(ctx, 0));
         return;
     }
 
     if (!scheduler->CanAwait(ctx, task->OwnerId())) {
-        ctx->SetException("Await requires an async task of the same managed owner.");
+        ctx->SetException("Await requires an async task of the same managed owner.", scheduler->CanAwait(ctx, 0));
         return;
     }
     if (task->IsCompleted()) {
@@ -1978,7 +1978,9 @@ void ScriptAsyncScheduler::Track(ScriptAsyncTaskBase *task) {
             const auto bound = m_ManagedOwners.find(cached->asyncOwner);
             if (bound == m_ManagedOwners.end() || !bound->second || !m_Status.at(cached->asyncOwner).enabled ||
                 (task->OwnerId() && task->OwnerId() != cached->asyncOwner)) {
-                activeContext->SetException("Managed async owner is unavailable.");
+                // A lifecycle violation must survive script try/catch. The invocation's
+                // exception state is observed by the host even before an owner is bound.
+                activeContext->SetException("Managed async owner is unavailable.", false);
                 task->Fail("Missing or stopped managed owner.");
                 return;
             }

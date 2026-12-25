@@ -279,6 +279,9 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
             AsyncTask<void>@ t = Async::Delay(20);
             t.FailOwner();
         }
+        void TryStart() {
+            try { Async::Delay(1); } catch { return; }
+        }
         AsyncTask<void>@ cycle;
         void Loop() { Await(cycle); }
         void BeginCycle() { @cycle = Async::Spawn(AsyncVoidFunc(Loop)); }
@@ -348,6 +351,7 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
     };
     if (api.BindOwner(manager,load.ModuleName,epoch,&owner) == CKAS_OK ||
         api.Initialize(manager,load.ModuleName,epoch,nullptr) != CKAS_OK ||
+        start("TryStart") != asEXECUTION_EXCEPTION ||
         start() != asEXECUTION_EXCEPTION ||
         api.BindOwner(manager,load.ModuleName,epoch+1,&owner) == CKAS_OK ||
         api.BindOwner(manager,load.ModuleName,epoch,&owner) != CKAS_OK || !owner ||
