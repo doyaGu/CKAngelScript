@@ -98,7 +98,8 @@ typedef enum CKAS_FEATURE {
     CKAS_FEATURE_GC_SUPPRESSION = 26,
     CKAS_FEATURE_MANAGED_FILES = 27,
     CKAS_FEATURE_MANAGED_INITIALIZATION = 28,
-    CKAS_FEATURE_MANAGED_INCLUDES = 29
+    CKAS_FEATURE_MANAGED_INCLUDES = 29,
+    CKAS_FEATURE_MANAGED_ASYNC = 30
 } CKAS_FEATURE;
 
 typedef enum CKAS_EXECUTIONSTATE {
@@ -894,6 +895,14 @@ typedef struct CKAngelScriptManagedInclude {
 CKAS_API CKAS_STATUS CKAngelScriptLoadMappedManagedModule(
     CKAngelScript *angelScript, const CKAngelScriptLoadOptions *options,
     const CKAngelScriptManagedInclude *includes, size_t count, CKAngelScriptResult *result);
+/* API 9. Bind a managed generation once, after successful initialization.
+ * Close admission before draining. A drain attempted from executing script
+ * returns INVALIDSTATE and must be retried at a host safe point. */
+typedef unsigned long long CKAS_AsyncOwnerHandle;
+CKAS_API CKAS_STATUS CKAngelScriptBindAsyncOwner(CKAngelScript *, const char *moduleName,
+                                                CKDWORD generation, CKAS_AsyncOwnerHandle *out);
+CKAS_API CKAS_STATUS CKAngelScriptStopAsyncOwner(CKAngelScript *, CKAS_AsyncOwnerHandle owner);
+CKAS_API CKAS_STATUS CKAngelScriptDrainAsyncOwner(CKAngelScript *, CKAS_AsyncOwnerHandle owner);
 CKAS_API CKAS_STATUS CKAngelScriptInitializeManagedModule(
     CKAngelScript *angelScript, const char *moduleName, CKDWORD generation, CKAngelScriptResult *result);
 

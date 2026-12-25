@@ -40,6 +40,9 @@ struct PublicApiSymbols {
     decltype(&CKGetAngelScript) GetAngelScript = nullptr;
     decltype(&CKAngelScriptLoadManagedModule) LoadManaged = nullptr;
     decltype(&CKAngelScriptLoadMappedManagedModule) LoadMapped = nullptr;
+    decltype(&CKAngelScriptBindAsyncOwner) BindOwner = nullptr;
+    decltype(&CKAngelScriptStopAsyncOwner) StopOwner = nullptr;
+    decltype(&CKAngelScriptDrainAsyncOwner) DrainOwner = nullptr;
     decltype(&CKAngelScriptInitializeManagedModule) Initialize = nullptr;
     decltype(&CKAngelScriptHasFeature) HasFeature = nullptr;
     decltype(&CKAngelScriptBorrowEngine) BorrowEngine = nullptr;
@@ -114,6 +117,9 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(InitExecutionStepOptions, CKAngelScriptInitExecutionStepOptions)
         CKAS_RESOLVE_SYMBOL(LoadManaged, CKAngelScriptLoadManagedModule)
         CKAS_RESOLVE_SYMBOL(LoadMapped, CKAngelScriptLoadMappedManagedModule)
+        CKAS_RESOLVE_SYMBOL(BindOwner, CKAngelScriptBindAsyncOwner)
+        CKAS_RESOLVE_SYMBOL(StopOwner, CKAngelScriptStopAsyncOwner)
+        CKAS_RESOLVE_SYMBOL(DrainOwner, CKAngelScriptDrainAsyncOwner)
         CKAS_RESOLVE_SYMBOL(Initialize, CKAngelScriptInitializeManagedModule)
         CKAS_RESOLVE_SYMBOL(LoadModule, CKAngelScriptLoadModule)
         CKAS_RESOLVE_SYMBOL(UnloadModule, CKAngelScriptUnloadModule)
@@ -252,6 +258,38 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
             ordinary->GetGlobalVarIndexByName("started"))) != 42 ||
         api.UnloadModule(manager, load.ModuleName, nullptr) != CKAS_OK) {
         error = "Ordinary initialization changed.";
+        return false;
+    }
+    if (!api.HasFeature(CKAS_FEATURE_MANAGED_ASYNC)) return false;
+    load.ModuleName = "__CKAS_AsyncOwner";
+    load.Code = "void Start() { AsyncTask<void>@ t = Async::Delay(20); }";
+    if (api.LoadManaged(manager, &load, &detail) != CKAS_OK) {
+        error = detail.ErrorMessage ? detail.ErrorMessage : "Managed async probe did not compile.";
+        return false;
+    }
+    const auto epoch = api.GetModuleGeneration(manager, load.ModuleName);
+    CKAS_AsyncOwnerHandle owner = 0, other = 0;
+    auto start = [&]() {
+        auto *ctx = engine->CreateContext();
+        if (!ctx) return -1;
+        int rc = ctx->Prepare(engine->GetModule(load.ModuleName)->GetFunctionByName("Start"));
+        if (rc >= 0) rc = ctx->Execute();
+        ctx->Release();
+        return rc;
+    };
+    if (api.BindOwner(manager,load.ModuleName,epoch,&owner) == CKAS_OK ||
+        api.Initialize(manager,load.ModuleName,epoch,nullptr) != CKAS_OK ||
+        start() != asEXECUTION_EXCEPTION ||
+        api.BindOwner(manager,load.ModuleName,epoch+1,&owner) == CKAS_OK ||
+        api.BindOwner(manager,load.ModuleName,epoch,&owner) != CKAS_OK || !owner ||
+        api.BindOwner(manager,load.ModuleName,epoch,&other) == CKAS_OK || other ||
+        start() != asEXECUTION_FINISHED ||
+        api.DrainOwner(manager,owner) == CKAS_OK ||
+        api.UnloadModule(manager,load.ModuleName,nullptr) == CKAS_OK ||
+        api.StopOwner(manager,owner) != CKAS_OK || start() != asEXECUTION_EXCEPTION ||
+        api.DrainOwner(manager,owner) != CKAS_OK || api.StopOwner(manager,owner) == CKAS_OK ||
+        api.UnloadModule(manager,load.ModuleName,nullptr) != CKAS_OK) {
+        error = "Managed owner admission, cancellation or drain failed.";
         return false;
     }
     load.ModuleName = "__CKAS_EnumWidths";

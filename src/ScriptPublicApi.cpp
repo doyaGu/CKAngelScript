@@ -1,4 +1,5 @@
 #include "ScriptManager.h"
+#include "ScriptAsync.h"
 
 #include <cstring>
 
@@ -55,6 +56,7 @@ extern "C" CKAS_API CKBOOL CKAngelScriptHasFeature(CKAS_FEATURE feature) {
         case CKAS_FEATURE_MANAGED_FILES:
         case CKAS_FEATURE_MANAGED_INITIALIZATION:
         case CKAS_FEATURE_MANAGED_INCLUDES:
+        case CKAS_FEATURE_MANAGED_ASYNC:
             return TRUE;
         default:
             return FALSE;
@@ -487,6 +489,39 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptLoadMappedManagedModule(
         return manager->StoreApiResult(result, CKAS_INVALIDARGUMENT, 0, "Missing managed input.");
     const CKAngelScriptManagedInclude empty{};
     return manager->LoadModule(*options, result, true, includes ? includes : &empty, count);
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptBindAsyncOwner(
+    CKAngelScript *handle, const char *name, CKDWORD generation, CKAS_AsyncOwnerHandle *out) {
+    if (!out) return CKAS_INVALIDARGUMENT;
+    *out = 0;
+    auto *manager = FromPublicHandle(handle);
+    if (!manager || !name || !*name) return CKAS_INVALIDARGUMENT;
+    try {
+        auto *scheduler = manager->GetAsyncScheduler();
+        auto cached = manager->GetCachedScript(name);
+        if (!scheduler || !cached || !cached->managedFiles || !cached->initializedManaged ||
+            cached->asyncOwner || !generation || manager->GetModuleGeneration(name) != generation ||
+            manager->GetModule(name) != cached->module) return CKAS_INVALIDSTATE;
+        *out = cached->asyncOwner = scheduler->BindManagedOwner();
+        return *out ? CKAS_OK : CKAS_INVALIDSTATE;
+    } catch (...) { return CKAS_INVALIDSTATE; }
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptStopAsyncOwner(
+    CKAngelScript *handle, CKAS_AsyncOwnerHandle owner) {
+    auto *manager = FromPublicHandle(handle);
+    auto *scheduler = manager ? manager->GetAsyncScheduler() : nullptr;
+    return scheduler && scheduler->CloseManagedOwner(owner) ? CKAS_OK : CKAS_INVALIDSTATE;
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptDrainAsyncOwner(
+    CKAngelScript *handle, CKAS_AsyncOwnerHandle owner) {
+    auto *manager = FromPublicHandle(handle);
+    auto *scheduler = manager ? manager->GetAsyncScheduler() : nullptr;
+    try {
+        return scheduler && scheduler->DrainManagedOwner(owner) ? CKAS_OK : CKAS_INVALIDSTATE;
+    } catch (...) { return CKAS_INVALIDSTATE; }
 }
 
 extern "C" CKAS_API CKAS_STATUS CKAngelScriptInitializeManagedModule(

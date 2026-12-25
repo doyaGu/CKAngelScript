@@ -1,6 +1,7 @@
 #include "ScriptAsync.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstring>
 #include <new>
@@ -412,6 +413,10 @@ void AwaitTask(ScriptAsyncTaskBase *task, void *outAddress, int outTypeId) {
         return;
     }
 
+    if (!scheduler->CanAwait(ctx, task->OwnerId())) {
+        ctx->SetException("Await requires an async task of the same managed owner.");
+        return;
+    }
     if (task->IsCompleted()) {
         if (outTypeId != asTYPEID_VOID) {
             std::string error;
@@ -863,10 +868,10 @@ bool ScriptAsyncTaskBase::CancelVisited(std::unordered_set<ScriptAsyncTaskBase *
             child->CancelVisited(visited, reason);
         }
     }
-    if (m_BBTask) {
+    if (m_BBTask && !(m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))) {
         m_BBTask->Destroy();
     }
-    if (m_GraphTask) {
+    if (m_GraphTask && !(m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))) {
         m_GraphTask->Cancel();
     }
     m_Error = reason;
@@ -1104,10 +1109,10 @@ bool ScriptAsyncTaskBase::CancelOwnedVisited(
             child->CancelOwnedVisited(visited, ownerId, reason);
         }
     }
-    if (m_BBTask) {
+    if (m_BBTask && !(m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))) {
         m_BBTask->Destroy();
     }
-    if (m_GraphTask) {
+    if (m_GraphTask && !(m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))) {
         m_GraphTask->Cancel();
     }
     m_Error = reason;
@@ -1642,11 +1647,43 @@ asIScriptEngine *ScriptAsyncScheduler::GetEngine() const {
 }
 
 ScriptAsyncOwnerId ScriptAsyncScheduler::CreateOwner() {
-    const ScriptAsyncOwnerId ownerId = m_NextOwnerId++;
-    if (m_NextOwnerId == 0) {
-        m_NextOwnerId = 1;
-    }
-    return ownerId;
+    static std::atomic<ScriptAsyncOwnerId> next{1};
+    auto owner = next.load();
+    while (owner && !next.compare_exchange_weak(owner, owner + 1)) {}
+    return owner;
+}
+
+ScriptAsyncOwnerId ScriptAsyncScheduler::BindManagedOwner() {
+    const auto id = CreateOwner();
+    if (id) m_ManagedOwners.emplace(id, true);
+    return id;
+}
+
+bool ScriptAsyncScheduler::CloseManagedOwner(ScriptAsyncOwnerId id) {
+    auto it = m_ManagedOwners.find(id);
+    if (it == m_ManagedOwners.end()) return false;
+    it->second = false;
+    return true;
+}
+
+bool ScriptAsyncScheduler::DrainManagedOwner(ScriptAsyncOwnerId id) {
+    auto it = m_ManagedOwners.find(id);
+    if (it == m_ManagedOwners.end() || it->second || asGetActiveContext()) return false;
+    for (const auto &entry : m_ActiveOwners)
+        if (entry.second == id) return false;
+    CancelOwner(id, "Managed owner stopped.");
+    m_ManagedOwners.erase(id);
+    return true;
+}
+
+bool ScriptAsyncScheduler::CanAwait(asIScriptContext *ctx, ScriptAsyncOwnerId target) const {
+    auto *fn = ctx->GetFunction();
+    auto *module = fn ? fn->GetModule() : nullptr;
+    auto script = module && m_Manager ? m_Manager->GetCachedScript(module->GetName()) : nullptr;
+    if (!HasManagedOwner(target) && !(script && script->managedFiles)) return true;
+    auto it = m_ActiveOwners.find(ctx);
+    return it != m_ActiveOwners.end() && it->second == target && HasManagedOwner(target) &&
+           m_ManagedOwners.at(target);
 }
 
 void ScriptAsyncScheduler::BeginOwnerExecution(asIScriptContext *context,
@@ -1753,6 +1790,21 @@ void ScriptAsyncScheduler::Track(ScriptAsyncTaskBase *task) {
     if (owner != m_ActiveOwners.end()) {
         task->SetOwnerId(owner->second);
     }
+    if (activeContext && m_Manager) {
+        auto *fn = activeContext->GetFunction();
+        auto *module = fn ? fn->GetModule() : nullptr;
+        auto cached = module ? m_Manager->GetCachedScript(module->GetName()) : nullptr;
+        if (cached && cached->managedFiles) {
+            const auto bound = m_ManagedOwners.find(cached->asyncOwner);
+            if (bound == m_ManagedOwners.end() || !bound->second ||
+                (task->OwnerId() && task->OwnerId() != cached->asyncOwner)) {
+                activeContext->SetException("Managed async owner is unavailable.");
+                task->Fail("Missing or stopped managed owner.");
+                return;
+            }
+            task->SetOwnerId(cached->asyncOwner);
+        }
+    }
     task->AddRef();
     m_Tasks.push_back(task);
 }
@@ -1771,7 +1823,8 @@ void ScriptAsyncScheduler::Tick() {
 
     for (ScriptAsyncTaskBase *task : tasks) {
         if (task) {
-            task->Advance();
+            auto managed = m_ManagedOwners.find(task->OwnerId());
+            if (managed == m_ManagedOwners.end() || managed->second) task->Advance();
             task->Release();
         }
     }
@@ -1916,7 +1969,7 @@ bool ScriptAsyncScheduler::CancelOrphaned(
     while (it != m_Tasks.end()) {
         ScriptAsyncTaskBase *task = *it;
         const ScriptAsyncOwnerId ownerId = task ? task->OwnerId() : 0;
-        if (task && ownerId != 0 && liveOwnerIds.find(ownerId) != liveOwnerIds.end()) {
+        if (task && ownerId != 0 && (HasManagedOwner(ownerId) || liveOwnerIds.find(ownerId) != liveOwnerIds.end())) {
             ++it;
             continue;
         }
@@ -2017,6 +2070,7 @@ void RegisterScriptAsync(asIScriptEngine *engine) {
     assert(engine != nullptr);
     int r = 0;
 
+    const auto originalMask = engine->SetDefaultAccessMask(1u | CKAS_MANAGED_ACCESS_MASK);
     r = engine->RegisterObjectType("AsyncTask<class T>", 0, asOBJ_REF | asOBJ_GC | asOBJ_TEMPLATE); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectBehaviour("AsyncTask<T>", asBEHAVE_TEMPLATE_CALLBACK, "bool f(int&in, bool&out)", asFUNCTION(ScriptAsyncTemplateCallback), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectBehaviour("AsyncTask<T>", asBEHAVE_ADDREF, "void f()", asMETHOD(ScriptAsyncTaskBase, AddRef), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
@@ -2039,13 +2093,17 @@ void RegisterScriptAsync(asIScriptEngine *engine) {
     r = engine->RegisterFuncdef("int AsyncIntFunc()"); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterFuncdef("float AsyncFloatFunc()"); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterFuncdef("string AsyncStringFunc()"); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(originalMask);
     r = engine->RegisterFuncdef("CKObject@ AsyncObjectFunc()"); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(1u | CKAS_MANAGED_ACCESS_MASK);
 
     r = engine->RegisterGlobalFunction("void Await(AsyncTask<void>@+ task)", asFUNCTION(AwaitVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void Await(AsyncTask<int>@+ task, int &out result)", asFUNCTION(AwaitInt), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void Await(AsyncTask<float>@+ task, float &out result)", asFUNCTION(AwaitFloat), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void Await(AsyncTask<string>@+ task, string &out result)", asFUNCTION(AwaitString), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(originalMask);
     r = engine->RegisterGlobalFunction("void Await(AsyncTask<CKObject@>@+ task, CKObject@ &out result)", asFUNCTION(AwaitObject), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(1u | CKAS_MANAGED_ACCESS_MASK);
     r = engine->RegisterGlobalFunction("void Await(?&in task, ?&out result)", asFUNCTION(AwaitGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
 
     const char *previousNamespace = engine->GetDefaultNamespace();
@@ -2057,13 +2115,17 @@ void RegisterScriptAsync(asIScriptEngine *engine) {
     r = engine->RegisterGlobalFunction("AsyncTask<int>@ Spawn(AsyncIntFunc@+ fn)", asFUNCTION(AsyncSpawnInt), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<float>@ Spawn(AsyncFloatFunc@+ fn)", asFUNCTION(AsyncSpawnFloat), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<string>@ Spawn(AsyncStringFunc@+ fn)", asFUNCTION(AsyncSpawnString), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(originalMask);
     r = engine->RegisterGlobalFunction("AsyncTask<CKObject@>@ Spawn(AsyncObjectFunc@+ fn)", asFUNCTION(AsyncSpawnObject), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(1u | CKAS_MANAGED_ACCESS_MASK);
     r = engine->RegisterGlobalFunction("void Spawn(?&in fn, ?&out task)", asFUNCTION(AsyncSpawnGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<void>@ Create(AsyncVoidFunc@+ fn)", asFUNCTION(AsyncSpawnVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<int>@ Create(AsyncIntFunc@+ fn)", asFUNCTION(AsyncSpawnInt), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<float>@ Create(AsyncFloatFunc@+ fn)", asFUNCTION(AsyncSpawnFloat), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<string>@ Create(AsyncStringFunc@+ fn)", asFUNCTION(AsyncSpawnString), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(originalMask);
     r = engine->RegisterGlobalFunction("AsyncTask<CKObject@>@ Create(AsyncObjectFunc@+ fn)", asFUNCTION(AsyncSpawnObject), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(1u | CKAS_MANAGED_ACCESS_MASK);
     r = engine->RegisterGlobalFunction("void Create(?&in fn, ?&out task)", asFUNCTION(AsyncSpawnGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterGlobalFunction("AsyncTask<void>@ All(array<AsyncTask<void>@>@ tasks)", asFUNCTION(AsyncAllVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
@@ -2074,6 +2136,7 @@ void RegisterScriptAsync(asIScriptEngine *engine) {
     r = engine->RegisterGlobalFunction("void Race(?&in tasks, ?&out task)", asFUNCTION(AsyncRaceGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<void>@ Any(array<AsyncTask<void>@>@ tasks)", asFUNCTION(AsyncAnyVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void Any(?&in tasks, ?&out task)", asFUNCTION(AsyncAnyGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
+    engine->SetDefaultAccessMask(originalMask);
     r = engine->RegisterGlobalFunction("AsyncTask<void>@ Wait(BBTask@+ task)", asFUNCTION(AsyncWaitBBTask), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<void>@ Wait(GraphTask@+ task)", asFUNCTION(AsyncWaitGraphTask), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
 

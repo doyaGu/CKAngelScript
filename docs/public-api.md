@@ -472,3 +472,17 @@ Typed result helpers clear their writable out parameters before validation. `CKA
 | `CKAS_ALREADYEXISTS` | Module or extension already exists. |
 | `CKAS_AMBIGUOUS` | Name lookup matched multiple overloads. |
 | `CKAS_FOREIGNHANDLE` | Handle belongs to another CKAngelScript manager. |
+
+### Managed asynchronous work (API 9)
+
+Check `CKAS_FEATURE_MANAGED_ASYNC` and resolve all three symbols. On the
+engine thread, call `CKAngelScriptBindAsyncOwner` once for the initialized
+module generation at activation. Treat its output as an opaque capability.
+Calls from that module and tasks spawned by it inherit this owner.
+Synchronous managed calls cannot await a task, including a completed task.
+
+Close admission with `CKAngelScriptStopAsyncOwner`, then call
+`CKAngelScriptDrainAsyncOwner` outside script execution at a safe point.
+Drain cancels tracked work and invalidates the capability. If called while
+script code is executing, retry at the next safe point. Unload the module
+only after successful drain. A module discarded before binding needs no drain.

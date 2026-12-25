@@ -192,6 +192,11 @@ public:
     ScriptManager *GetManager() const { return m_Manager; }
     asIScriptEngine *GetEngine() const;
     ScriptAsyncOwnerId CreateOwner();
+    ScriptAsyncOwnerId BindManagedOwner();
+    bool CloseManagedOwner(ScriptAsyncOwnerId id);
+    bool DrainManagedOwner(ScriptAsyncOwnerId id);
+    bool HasManagedOwner(ScriptAsyncOwnerId id) const { return m_ManagedOwners.count(id) != 0; }
+    bool CanAwait(asIScriptContext *, ScriptAsyncOwnerId) const;
     void BeginOwnerExecution(asIScriptContext *context, ScriptAsyncOwnerId ownerId);
     void EndOwnerExecution(asIScriptContext *context);
     bool CancelOwner(ScriptAsyncOwnerId ownerId, const std::string &reason);
@@ -238,7 +243,7 @@ private:
     void RemoveFinishedTrackedTasks();
 
     ScriptManager *m_Manager = nullptr;
-    ScriptAsyncOwnerId m_NextOwnerId = 1;
+    std::unordered_map<ScriptAsyncOwnerId, bool> m_ManagedOwners;
     bool m_ProcessingPaused = false;
     std::vector<ScriptAsyncTaskBase *> m_Tasks;
     std::unordered_map<asIScriptContext *, WaitRecord> m_Waits;

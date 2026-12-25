@@ -140,6 +140,8 @@ struct CachedScript : ICachedScript {
     std::vector<ScriptIncludeEdge> includeEdges;
     bool managedFiles = false;
     bool initializationAttempted = false;
+    bool initializedManaged = false;
+    unsigned long long asyncOwner = 0;
     bool mappedIncludes = false;
     std::unordered_map<std::string, std::string> managedIncludes;
     bool sourceSnapshotSections = false;

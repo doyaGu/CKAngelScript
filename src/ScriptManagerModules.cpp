@@ -1,4 +1,5 @@
 #include "ScriptManager.h"
+#include "ScriptAsync.h"
 
 CKAS_STATUS ScriptManager::LoadModule(const CKAngelScriptLoadOptions &options, CKAngelScriptResult *result, bool managedFiles,
                                     const CKAngelScriptManagedInclude *includes, size_t count) {
@@ -26,6 +27,7 @@ CKAS_STATUS ScriptManager::InitializeManagedModule(const char *name, CKDWORD gen
     const int code = script->module->ResetGlobalVars();
     if (code < 0)
         return StoreApiResult(result, CKAS_EXECUTIONFAILED, code, "Managed initialization failed.");
+    script->initializedManaged = true;
     return StoreApiResult(result, CKAS_OK);
 }
 
@@ -53,6 +55,10 @@ CKAS_STATUS ScriptManager::UnloadModule(const char *moduleName, CKAngelScriptRes
         m_ImportBinder,
         m_Diagnostics,
         m_PublicCallbackDepth};
+    if (auto script = moduleName ? GetCachedScript(moduleName) : nullptr;
+        script && script->asyncOwner && m_AsyncScheduler &&
+        m_AsyncScheduler->HasManagedOwner(script->asyncOwner))
+        return StoreApiResult(result, CKAS_INVALIDSTATE, 0, "Drain the managed async owner before unloading.");
     return m_ModuleRegistry.Unload(context, moduleName, result);
 }
 
