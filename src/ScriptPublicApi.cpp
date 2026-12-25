@@ -7,6 +7,7 @@
 #include "ScriptApiSupport.h"
 
 #include "add_on/scriptarray/scriptarray.h"
+#include "add_on/scriptdictionary/scriptdictionary.h"
 
 namespace {
 
@@ -406,6 +407,24 @@ extern "C" CKAS_API CKAS_STATUS CKAngelScriptArrayGetElementAddress(void *array,
                                                                      CKDWORD index,
                                                                      void **outAddress) {
     return GetArrayElementAddress(AsPublicArray(array), index, outAddress);
+}
+
+extern "C" CKAS_API CKAS_STATUS CKAngelScriptVisitDictionary(
+    const void *dictionary, CKAngelScriptDictionaryVisitor visitor, void *data) {
+    if (!dictionary || !visitor)
+        return CKAS_INVALIDARGUMENT;
+    try {
+        auto &dict = *static_cast<const CScriptDictionary *>(dictionary);
+        for (auto it = dict.begin(); it != dict.end(); ++it) {
+            const auto &key = it.GetKey();
+            auto status = visitor(key.data(), key.size(), it.GetTypeId(), it.GetAddressOfValue(), data);
+            if (status != CKAS_OK)
+                return status;
+        }
+        return CKAS_OK;
+    } catch (...) {
+        return CKAS_EXECUTIONFAILED;
+    }
 }
 
 extern "C" CKAS_API CKAS_STATUS CKAngelScriptArrayGetConstElementAddress(const void *array,

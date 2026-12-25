@@ -497,3 +497,5 @@ count and a sticky failure bit until drain. Mark a pending managed task with
 \`task.FailOwner()\` to opt into failure propagation. Cancellation never sets the bit.
 A managed aggregate observes its children. Cancelling it leaves them running.
 The ordinary scheduler retains its original policies.
+
+API 9 exposes CKAngelScriptVisitDictionary for synchronous read-only iteration over a borrowed script dictionary. The callback receives key bytes, AngelScript type ID and the add-on value address. Copy values during the callback. Do not mutate the dictionary during enumeration. A non-OK result ends enumeration immediately.

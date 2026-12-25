@@ -866,6 +866,12 @@ CKAS_API CKAS_STATUS CKAngelScriptArrayGetElementTypeId(void *array, int *outTyp
 CKAS_API CKAS_STATUS CKAngelScriptArrayGetElementAddress(void *array,
                                                         CKDWORD index,
                                                         void **outAddress);
+// Borrow keys and raw typed values synchronously, without exporting the add-on's C++ ABI.
+// The callback may not mutate or retain the dictionary or the borrowed values.
+typedef CKAS_STATUS (*CKAngelScriptDictionaryVisitor)(const char *key, size_t keySize,
+                                                       int typeId, const void *value, void *data);
+CKAS_API CKAS_STATUS CKAngelScriptVisitDictionary(const void *dictionary,
+                                                 CKAngelScriptDictionaryVisitor visitor, void *data);
 CKAS_API CKAS_STATUS CKAngelScriptArrayGetConstElementAddress(const void *array,
                                                              CKDWORD index,
                                                              const void **outAddress);
