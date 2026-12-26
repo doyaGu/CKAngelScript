@@ -140,8 +140,7 @@ private:
     void AdvanceDelay();
     void AdvanceScript();
     void AdvanceAll();
-    void AdvanceRace();
-    void AdvanceAny();
+    void AdvanceFirst(bool successOnly);
     void AdvanceBBTask();
     void AdvanceGraphTask();
     void AdvanceMessageWait();
@@ -158,6 +157,7 @@ private:
     std::string m_Error;
 
     unsigned long long m_TaskNumber = 0;
+    unsigned long long m_CompletionRound = 0;
     std::string m_Origin;
     int m_DelayFrames = 0;
     asIScriptFunction *m_Function = nullptr;
@@ -197,6 +197,7 @@ public:
     ScriptManager *GetManager() const { return m_Manager; }
     asIScriptEngine *GetEngine() const;
     ScriptAsyncOwnerId CreateOwner();
+    unsigned long long ManagedRound() const { return m_ManagedRound; }
     void ConfigureManaged(unsigned total, unsigned perOwner, double ms, double slowMs);
     bool OwnerStatus(ScriptAsyncOwnerId id, bool &failed, unsigned &slow) const;
     bool CanControl(ScriptAsyncOwnerId target) const;
@@ -256,6 +257,7 @@ private:
     bool CanProgress(asIScriptContext *, ScriptAsyncTaskBase *) const;
     std::string WaitPath(asIScriptContext *, ScriptAsyncTaskBase *) const;
     unsigned long long m_NextTask = 0;
+    unsigned long long m_ManagedRound = 0;
     struct ManagedStatus {
         unsigned long long group = 0;
         // Binding alone must not allow work outside the shared generation quota.

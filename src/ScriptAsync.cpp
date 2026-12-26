@@ -428,20 +428,18 @@ void AwaitTask(ScriptAsyncTaskBase *task, void *outAddress, int outTypeId) {
         }
         return;
     }
-    if (task->IsCancelled() && scheduler->HasManagedOwner(task->OwnerId())) {
-        std::string error;
-        if (scheduler->WaitForTask(ctx, task, outAddress, outTypeId, error)) ctx->Suspend();
-        else ctx->SetException(error.c_str());
-        return;
-    }
-    if (task->IsFailed() || task->IsCancelled()) {
-        ctx->SetException(task->Error().empty() ? "Async task failed." : task->Error().c_str());
+    const bool managed = scheduler->HasManagedOwner(task->OwnerId());
+    // Match PrepareContextResume: managed failures cannot be caught and
+    // converted into success. Cancellation takes the normal resume path.
+    if (task->IsFailed() || (!managed && task->IsCancelled())) {
+        const auto reason = task->Error();
+        ctx->SetException(reason.empty() ? "Async task failed." : reason.c_str(), !managed);
         return;
     }
 
     std::string error;
     if (!scheduler->WaitForTask(ctx, task, outAddress, outTypeId, error)) {
-        ctx->SetException(error.c_str());
+        ctx->SetException(error.c_str(), !managed);
         return;
     }
     ctx->Suspend();
@@ -1154,10 +1152,10 @@ void ScriptAsyncTaskBase::Advance() {
             AdvanceAll();
             break;
         case ScriptAsyncTaskKind::Race:
-            AdvanceRace();
+            AdvanceFirst(false);
             break;
         case ScriptAsyncTaskKind::Any:
-            AdvanceAny();
+            AdvanceFirst(true);
             break;
         case ScriptAsyncTaskKind::BBTask:
             AdvanceBBTask();
@@ -1223,6 +1221,8 @@ void ScriptAsyncTaskBase::Fail(const std::string &error) {
 void ScriptAsyncTaskBase::SetState(ScriptAsyncTaskState state) {
     m_State = state;
     if (IsDone()) {
+        if (m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))
+            m_CompletionRound = m_Scheduler->ManagedRound();
         ReleaseExecutionReferences();
     }
 }
@@ -1459,84 +1459,57 @@ void ScriptAsyncTaskBase::AdvanceAll() {
     }
 }
 
-void ScriptAsyncTaskBase::AdvanceRace() {
+void ScriptAsyncTaskBase::AdvanceFirst(bool successOnly) {
     if (m_Children.empty()) {
-        Fail("Async::Race requires at least one task.");
+        Fail(successOnly ? "Async::Any requires at least one task."
+                         : "Async::Race requires at least one task.");
         return;
     }
-    for (ScriptAsyncTaskBase *child : m_Children) {
-        if (!child || !child->IsDone()) {
-            continue;
-        }
-        for (ScriptAsyncTaskBase *other : m_Children) {
-            if (other && other != child && !other->IsDone() && !(m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))) {
-                other->Cancel();
-            }
-        }
-        if (child->IsCompleted()) {
-            if (m_SubTypeId == asTYPEID_VOID) {
-                CompleteVoid();
-            } else {
-                std::string error;
-                if (!CopyResultFrom(child, error)) {
-                    Fail(error);
-                }
-            }
-        } else {
-            if (child->IsCancelled() && m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))
-                CancelWithReason(child->Error());
-            else Fail(child->Error());
-        }
-        return;
-    }
-    SetState(ScriptAsyncTaskState::Running);
-}
 
-void ScriptAsyncTaskBase::AdvanceAny() {
-    if (m_Children.empty()) {
-        Fail("Async::Any requires at least one task.");
-        return;
-    }
-    int failures = 0;
-    std::ostringstream errors;
-    for (ScriptAsyncTaskBase *child : m_Children) {
-        if (!child) {
-            ++failures;
-            errors << "Null async task. ";
+    // A managed aggregate can miss a scheduling round. Input order is a
+    // tie-breaker only within the same round. DEFAULT keeps its first match.
+    const bool managed = m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId);
+    ScriptAsyncTaskBase *winner = nullptr;
+    bool pending = false;
+    for (auto *child : m_Children) {
+        if (!child) continue;
+        if (!child->IsDone()) {
+            pending = true;
             continue;
         }
-        if (child->IsCompleted()) {
-            for (ScriptAsyncTaskBase *other : m_Children) {
-                if (other && other != child && !other->IsDone() && !(m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))) {
-                    other->Cancel();
-                }
-            }
-            if (m_SubTypeId == asTYPEID_VOID) {
-                CompleteVoid();
-            } else {
-                std::string error;
-                if (!CopyResultFrom(child, error)) {
-                    Fail(error);
-                }
-            }
-            return;
-        }
-        if (child->IsFailed() || child->IsCancelled()) {
-            ++failures;
-            errors << child->Error() << " ";
-        }
+        if (successOnly && !child->IsCompleted()) continue;
+        if (!winner || child->m_CompletionRound < winner->m_CompletionRound)
+            winner = child;
+        if (!managed) break;
     }
-    if (failures == static_cast<int>(m_Children.size())) {
-        if (m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId) &&
-            std::all_of(m_Children.begin(), m_Children.end(),
-                        [](auto *child) { return child && child->IsCancelled(); })) {
+    if (!winner) {
+        if (!successOnly || pending) {
+            SetState(ScriptAsyncTaskState::Running);
+        } else if (managed && std::all_of(m_Children.begin(), m_Children.end(),
+                                         [](auto *child) { return child && child->IsCancelled(); })) {
             CancelWithReason("All observed tasks were cancelled.");
-            return;
+        } else {
+            std::ostringstream errors;
+            for (auto *child : m_Children)
+                errors << (child ? child->Error() : "Null async task.") << " ";
+            Fail(errors.str());
         }
-        Fail(errors.str().empty() ? "Async::Any failed because all tasks failed." : errors.str());
         return;
     }
-    SetState(ScriptAsyncTaskState::Running);
+
+    if (!managed) {
+        for (auto *other : m_Children)
+            if (other && other != winner && !other->IsDone()) other->Cancel();
+    }
+    if (!winner->IsCompleted()) {
+        if (managed && winner->IsCancelled()) CancelWithReason(winner->Error());
+        else Fail(winner->Error());
+    } else if (m_SubTypeId == asTYPEID_VOID) {
+        CompleteVoid();
+    } else {
+        std::string error;
+        if (!CopyResultFrom(winner, error)) Fail(error);
+    }
 }
 
 void ScriptAsyncTaskBase::AdvanceBBTask() {
@@ -2015,6 +1988,7 @@ void ScriptAsyncScheduler::Tick() {
 
     using Clock = std::chrono::steady_clock;
     using Queue = std::vector<ScriptAsyncTaskBase *>;
+    ++m_ManagedRound;
     Queue tasks = m_Tasks;
     struct Snapshot {
         Queue &tasks;
@@ -2030,8 +2004,14 @@ void ScriptAsyncScheduler::Tick() {
     for (auto *task : tasks) {
         if (!task) continue;
         const auto owner = task->OwnerId();
-        if (HasManagedOwner(owner)) queues[owner].tasks.push_back(task);
-        else task->Advance();
+        if (!HasManagedOwner(owner)) {
+            task->Advance();
+        } else if (task->Kind() == ScriptAsyncTaskKind::Delay) {
+            // A timer consumes one eligible frame, never a script dispatch.
+            if (m_ManagedOwners.at(owner) && m_Status.at(owner).enabled) task->Advance();
+        } else {
+            queues[owner].tasks.push_back(task);
+        }
     }
     // DEFAULT work consumes no managed budget. Rotate both the first owner and
     // the first task per owner, even when one resume consumes the whole frame.
@@ -2073,6 +2053,8 @@ void ScriptAsyncScheduler::Tick() {
         if (++current->second.dispatched >= queue.size())
             queues.erase(current);
     }
+    // Distinguish synchronous completions between two scheduler rounds.
+    ++m_ManagedRound;
     RemoveFinishedTrackedTasks();
 }
 
