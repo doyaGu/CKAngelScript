@@ -250,6 +250,9 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
     if (!api.HasFeature(CKAS_FEATURE_MANAGED_FILES)) return false;
     load.ModuleName = "__CKAS_ManagedFiles";
     for (const char *code : {"void Probe() { file f; }", "void Probe() { filesystem fs; }",
+                              "void Probe(BBTask@ t) { t.Destroy(); }",
+                              "void Probe(BBTask@ t) { t.Reset(); }",
+                              "void Probe(GraphTask@ t) { t.Cancel(); }",
                               "void Probe(CKContext@ c) {}", "void Probe(CKFile@ f) {}",
                               "void Probe(CKPathManager@ p) {}", "#include \"absent.as\"\nvoid Probe() {}"}) {
         load.Code = code;

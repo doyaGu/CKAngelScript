@@ -1,4 +1,5 @@
 #include "ScriptBridgeHandles.h"
+#include "CKAngelScript.h"
 
 #include <cassert>
 
@@ -296,8 +297,12 @@ void RegisterBridgeObjectTypes(asIScriptEngine *engine) {
     RegisterObjectTypeAndRefCount<BBCallBuilder>(engine, "BBCallBuilder");
     RegisterObjectTypeAndRefCount<BBTaskBuilder>(engine, "BBTaskBuilder");
     RegisterObjectTypeAndRefCount<BBResult>(engine, "BBResult");
+    // MANAGED scripts can retain an opaque task supplied by their host and
+    // observe it through Async::Wait. All engine methods remain DEFAULT only.
+    const auto mask = engine->SetDefaultAccessMask(1u | CKAS_MANAGED_ACCESS_MASK);
     RegisterObjectTypeAndRefCount<BBTask>(engine, "BBTask");
     RegisterObjectTypeAndRefCount<GraphTask>(engine, "GraphTask");
+    engine->SetDefaultAccessMask(mask);
 }
 
 void RegisterBehaviorFrameMethods(asIScriptEngine *engine, int &r) {
