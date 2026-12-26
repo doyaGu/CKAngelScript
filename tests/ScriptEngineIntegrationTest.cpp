@@ -58,6 +58,7 @@ struct PublicApiSymbols {
     decltype(&CKAngelScriptInitFunctionOptions) InitFunctionOptions = nullptr;
     decltype(&CKAngelScriptInitFunctionExecutionOptions) InitFunctionExecutionOptions = nullptr;
     decltype(&CKAngelScriptInitExecutionStepOptions) InitExecutionStepOptions = nullptr;
+    decltype(&CKAngelScriptLoadModuleBytecode) LoadBytecode = nullptr;
     decltype(&CKAngelScriptCompileModule) Compile = nullptr;
     decltype(&CKAngelScriptLoadModule) LoadModule = nullptr;
     decltype(&CKAngelScriptUnloadModule) UnloadModule = nullptr;
@@ -131,6 +132,7 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(StopOwner, CKAngelScriptStopAsyncOwner)
         CKAS_RESOLVE_SYMBOL(DrainOwner, CKAngelScriptDrainAsyncOwner)
         CKAS_RESOLVE_SYMBOL(Initialize, CKAngelScriptInitializeManagedModule)
+        CKAS_RESOLVE_SYMBOL(LoadBytecode, CKAngelScriptLoadModuleBytecode)
         CKAS_RESOLVE_SYMBOL(Compile, CKAngelScriptCompileModule)
         CKAS_RESOLVE_SYMBOL(LoadModule, CKAngelScriptLoadModule)
         CKAS_RESOLVE_SYMBOL(UnloadModule, CKAngelScriptUnloadModule)
@@ -197,9 +199,20 @@ bool RunManagedAsyncCases(CKContext *context, PublicApiSymbols &api, CKAngelScri
             replacement.ModuleName = name;
             replacement.Code = "int Replacement(){ return 2; }";
             replacement.Flags = CKAS_LOAD_REPLACEEXISTING;
+            bool read = false;
+            CKAngelScriptBytecodeLoadOptions bytecode{};
+            bytecode.Size = sizeof(bytecode);
+            bytecode.ModuleName = name;
+            bytecode.Flags = CKAS_BYTECODE_REPLACEEXISTING;
+            bytecode.UserData = &read;
+            bytecode.Read = [](void *, size_t, void *data) {
+                *static_cast<bool *>(data) = true;
+                return CKAS_INVALIDARGUMENT;
+            };
             ok = ok && api.UnloadModule(manager, name, nullptr) == CKAS_INVALIDSTATE &&
                  api.LoadModule(manager, &replacement, nullptr) == CKAS_INVALIDSTATE &&
                  api.Compile(manager, name, replacement.Code, CKAS_COMPILE_REPLACEEXISTING, nullptr) == CKAS_INVALIDSTATE &&
+                 api.LoadBytecode(manager, &bytecode, nullptr) == CKAS_INVALIDSTATE && !read &&
                  api.GetModuleGeneration(manager, name) == generation;
         }
         for (int i = 0; ok && i < test.ticks; ++i) {
@@ -237,6 +250,33 @@ bool RunManagedAsyncCases(CKContext *context, PublicApiSymbols &api, CKAngelScri
         !release("Later", b)) {
         error += " Managed case failed: GroupLate";
     }
+    // API 8 DEFAULT keeps its eager child cancellation and catchable failures.
+    CKAngelScriptLoadOptions legacy{};
+    api.InitLoadOptions(&legacy);
+    legacy.ModuleName = "DefaultAsyncControl";
+    legacy.Code = R"(
+        AsyncTask<void>@ failed;
+        void Begin() {
+            array<AsyncTask<void>@> empty;
+            @failed = Async::Any(empty);
+        }
+        int Result() {
+            AsyncTask<void>@ child = Async::Delay(60);
+            array<AsyncTask<void>@> group = {child};
+            Async::All(group).Cancel();
+            try { Await(failed); }
+            catch { return child.IsCancelled() ? 1 : 0; }
+            return 0;
+        }
+    )";
+    int result = 0;
+    if (api.LoadModule(manager, &legacy, nullptr) != CKAS_OK ||
+        execute(legacy.ModuleName, "Begin") != asEXECUTION_FINISHED ||
+        context->GetManagerByGuid(kScriptManagerGuid)->PreProcess() != CK_OK ||
+        execute(legacy.ModuleName, "Result", &result) != asEXECUTION_FINISHED || result != 1 ||
+        context->GetManagerByGuid(kScriptManagerGuid)->PreProcess() != CK_OK ||
+        api.UnloadModule(manager, legacy.ModuleName, nullptr) != CKAS_OK)
+        error += " DEFAULT async behavior changed.";
     return error.empty();
 }
 
