@@ -152,6 +152,10 @@ struct PublicApiSymbols {
     }
 };
 
+CKBehaviorContext MakeBehaviorContext(CKContext *, CKBehavior *);
+bool SetComponentStringInput(CKBehavior *, int, const char *, std::string &);
+int ExecuteBehavior(CKContext *, CKBehavior *, const CKBehaviorContext &);
+
 bool RunManagedAsyncCases(CKContext *context, PublicApiSymbols &api, CKAngelScript *manager,
                           asIScriptEngine *engine, std::string &error) {
     CKAngelScriptAsyncLimits limits{sizeof(limits), 4096, 512, 1000, 500};
@@ -235,6 +239,83 @@ bool RunManagedAsyncCases(CKContext *context, PublicApiSymbols &api, CKAngelScri
     };
     for (const auto &test : kManagedCases) {
         if (!check(test)) error += std::string(" Managed case failed: ") + test.name;
+    }
+
+    // X9: pass actual engine handles into a second module through the VM.
+    // The host stays alive across both explicit cancellation and owner drain.
+    auto observe = [&](const char *name, bool cancel) {
+        CKAS_AsyncOwnerHandle owner = 0;
+        if (!bind(name, kObserverSource, owner)) return false;
+        auto *host = engine->GetModule("TaskHost");
+        auto handle = [&](const char *var) -> void * {
+            int index = host->GetGlobalVarIndexByName(var);
+            if (index < 0) return nullptr;
+            auto **slot = static_cast<void **>(host->GetAddressOfGlobalVar(index));
+            return slot ? *slot : nullptr;
+        };
+        auto *bb = handle("bb");
+        auto *graph = handle("graph");
+        auto *ctx = engine->CreateContext();
+        int value = 0;
+        bool ok = bb && graph && ctx && api.Gate(manager, owner, 123, TRUE) == CKAS_OK &&
+                  ctx->Prepare(engine->GetModule(name)->GetFunctionByName("Observe")) >= 0 &&
+                  ctx->SetArgObject(0, bb) >= 0 && ctx->SetArgObject(1, graph) >= 0 &&
+                  ctx->Execute() == asEXECUTION_FINISHED;
+        if (ctx) ctx->Release();
+        ok = ok && context->GetManagerByGuid(kScriptManagerGuid)->PreProcess() == CK_OK &&
+             execute(name, "Observing", &value) == asEXECUTION_FINISHED && value == 1 &&
+             execute("TaskHost", "Intact", &value) == asEXECUTION_FINISHED && value == 1;
+        if (cancel)
+            ok = ok && execute(name, "CancelBoth", &value) == asEXECUTION_FINISHED && value == 1 &&
+                 execute("TaskHost", "Intact", &value) == asEXECUTION_FINISHED && value == 1;
+        ok = api.Gate(manager, owner, 123, FALSE) == CKAS_OK && ok;
+        return release(name, owner) && ok;
+    };
+    for (const char *name : {"ObserveCancel", "ObserveUnload", "DefaultCancel"}) {
+        CKAngelScriptLoadOptions host{};
+        api.InitLoadOptions(&host);
+        host.ModuleName = "TaskHost";
+        host.Code = kTaskHostSource;
+        CKAngelScriptResult result{};
+        api.InitResult(&result);
+        if (api.LoadModule(manager, &host, &result) != CKAS_OK) {
+            error += result.ErrorMessage ? result.ErrorMessage : "TaskHost load failed";
+            return false;
+        }
+        auto *behavior = CKBehavior::Cast(context->CreateObject(CKCID_BEHAVIOR,
+            const_cast<CKSTRING>("TaskHost"), CK_OBJECTCREATION_DYNAMIC));
+        const char *stage = "create host component";
+        auto run = [&]() {
+            if (!behavior) return false;
+            behavior->UseFunction();
+            if (behavior->InitFromGuid(CKGUID(0x5f5d4a84, 0x3dfd4d19)) != CK_OK) return false;
+            int index = 0;
+            for (const char *input : {"TaskHost", "Host", "", "", ""})
+                if (!SetComponentStringInput(behavior, index++, input, error)) return false;
+            if (behavior->CallCallbackFunction(CKM_BEHAVIORCREATE) != CK_OK) return false;
+            auto frame = MakeBehaviorContext(context, behavior);
+            frame.DeltaTime = 16.0f;
+            behavior->ActivateInput(0, TRUE);
+            int value = 0;
+            stage = "start live BB and graph watch";
+            if (ExecuteBehavior(context, behavior, frame) != CKBR_ACTIVATENEXTFRAME ||
+                execute("TaskHost", "Intact", &value) != asEXECUTION_FINISHED || value != 1) return false;
+            stage = "cancel through DEFAULT";
+            if (!std::strcmp(name, "DefaultCancel"))
+                return execute("TaskHost", "LegacyCancel", &value) == asEXECUTION_FINISHED && value == 1;
+            stage = "observe and retire MANAGED module";
+            if (!observe(name, !std::strcmp(name, "ObserveCancel"))) return false;
+            stage = "advance and release through original host";
+            return ExecuteBehavior(context, behavior, frame) == CKBR_ACTIVATENEXTFRAME &&
+                   execute("TaskHost", "Finished", &value) == asEXECUTION_FINISHED && value == 1;
+        };
+        const bool ok = run();
+        if (behavior) context->DestroyObject(behavior);
+        if (ok) stage = "unload host";
+        if (api.UnloadModule(manager, "TaskHost", nullptr) != CKAS_OK || !ok) {
+            error += std::string(" Engine observer case failed: ") + name + " / " + stage;
+            return false;
+        }
     }
 
     // GroupLate: neither generation may queue work before joining its shared budget.

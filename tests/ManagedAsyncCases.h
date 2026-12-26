@@ -289,3 +289,60 @@ constexpr ManagedAsyncCase kManagedCases[] = {
     )", 0},
     {"ReplaceBound", "void Begin() {}", 0},
 };
+
+// The ordinary component owns a running child BB and a live output watch.
+// Advance past the initial Enabled output so both waits stay pending.
+constexpr const char *kTaskHostSource = R"(
+    BBTask@ bb;
+    GraphTask@ graph;
+    int updates = 0, baseline = 0, stage = 0;
+    class Child {
+        void Update(BehaviorFrame@ frame) { ++updates; }
+    }
+    class Host {
+        void Update(BehaviorFrame@ frame) {
+            if (stage == 0) {
+                BBDecl@ decl = frame.BB().Require("AngelScript/AngelScript Component");
+                BBTaskBuilder@ builder = decl.Spawn();
+                builder.Set(decl.Pin("Script"), "TaskHost");
+                builder.Set(decl.Pin("Class"), "Child");
+                @bb = builder.Start();
+                if (!bb.Step(frame)) return;
+                @graph = bb.Behavior().Watch();
+                baseline = updates;
+                stage = 1;
+            } else if (stage == 1 && Intact() == 1) {
+                if (!bb.Step(frame) || updates != baseline + 1) return;
+                if (!graph.Step(frame) || graph.Elapsed() <= 0) return;
+                if (graph.Cancel() && bb.Destroy()) stage = 2;
+            }
+        }
+    }
+    int Intact() {
+        return stage == 1 && baseline > 0 && updates == baseline &&
+               bb.IsValid() && bb.IsAlive() && !bb.OutputActive(-1) &&
+               graph.IsValid() && graph.IsAlive() && graph.Elapsed() == 0 ? 1 : 0;
+    }
+    int Finished() { return stage == 2 && !bb.IsValid() && !graph.IsValid() ? 1 : 0; }
+    int LegacyCancel() {
+        AsyncTask<void>@ a = Async::Wait(bb);
+        AsyncTask<void>@ b = Async::Wait(graph);
+        b.Cancel();
+        a.Cancel();
+        return b.IsCancelled() && a.IsCancelled() && !bb.IsValid() && !graph.IsValid() ? 1 : 0;
+    }
+)";
+
+constexpr const char *kObserverSource = R"(
+    AsyncTask<void>@ a, b;
+    void Observe(BBTask@ bb, GraphTask@ graph) {
+        @a = Async::Wait(bb);
+        @b = Async::Wait(graph);
+    }
+    int Observing() { return a.IsRunning() && b.IsRunning() ? 1 : 0; }
+    int CancelBoth() {
+        a.Cancel();
+        b.Cancel();
+        return a.IsCancelled() && b.IsCancelled() ? 1 : 0;
+    }
+)";
