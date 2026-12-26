@@ -163,6 +163,7 @@ private:
     asIScriptFunction *m_Function = nullptr;
     asIScriptContext *m_Context = nullptr;
     bool m_Started = false;
+    bool m_Executing = false;
     std::vector<std::string> m_ModuleNames;
     std::vector<ScriptAsyncTaskBase *> m_Children;
     BBTask *m_BBTask = nullptr;

@@ -1223,7 +1223,9 @@ void ScriptAsyncTaskBase::SetState(ScriptAsyncTaskState state) {
     if (IsDone()) {
         if (m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))
             m_CompletionRound = m_Scheduler->ManagedRound();
-        ReleaseExecutionReferences();
+        // Cancel() can run on this task's own VM stack. Keep its context and
+        // delegate alive until Execute unwinds and the owner binding is removed.
+        if (!m_Executing) ReleaseExecutionReferences();
     }
 }
 
@@ -1383,12 +1385,15 @@ void ScriptAsyncTaskBase::AdvanceScript() {
     }
 
     SetState(ScriptAsyncTaskState::Running);
-    if (m_Scheduler) {
-        m_Scheduler->BeginOwnerExecution(m_Context, m_OwnerId);
-    }
-    r = m_Context->Execute();
-    if (m_Scheduler) {
-        m_Scheduler->EndOwnerExecution(m_Context);
+    auto *const executing = m_Context;
+    m_Executing = true;
+    if (m_Scheduler) m_Scheduler->BeginOwnerExecution(executing, m_OwnerId);
+    r = executing->Execute();
+    if (m_Scheduler) m_Scheduler->EndOwnerExecution(executing);
+    m_Executing = false;
+    if (IsDone()) {
+        ReleaseExecutionReferences();
+        return;
     }
     if (r == asEXECUTION_FINISHED) {
         const int returnTypeId = m_Function->GetReturnTypeId();

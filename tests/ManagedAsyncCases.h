@@ -14,6 +14,26 @@ constexpr ManagedAsyncCase kManagedCases[] = {
     {"BeforeGate", R"(
         void Begin() { Async::Delay(1); }
     )", 0, false, true},
+    {"CancelledByPeer", R"(
+        AsyncTask<void>@ target;
+        void Work() { Await(Async::Delay(20)); }
+        void Peer() { target.Cancel(); }
+        void Begin() {
+            @target = Async::Spawn(AsyncVoidFunc(Work));
+            target.FailOwner();
+            Async::Spawn(AsyncVoidFunc(Peer));
+        }
+        int Result() { return target.IsCancelled() ? 1 : 0; }
+    )", 3},
+    {"SelfCancel", R"(
+        AsyncTask<void>@ self;
+        void Work() { self.Cancel(); }
+        void Begin() {
+            @self = Async::Spawn(AsyncVoidFunc(Work));
+            self.FailOwner();
+        }
+        int Result() { return self.IsCancelled() ? 1 : 0; }
+    )", 2},
     {"CatchSelf", R"(
         AsyncTask<void>@ self;
         void Loop() { try { Await(self); } catch { return; } }

@@ -229,6 +229,8 @@ bool RunManagedAsyncCases(CKContext *context, PublicApiSymbols &api, CKAngelScri
             const auto *message = api.Diagnostic(manager, owner);
             ok = ok && message && std::strstr(message, "cycle") && std::strstr(message, " -> ");
         }
+        if (std::strcmp(name, "BeforeGate"))
+            ok = api.Gate(manager, owner, 123, FALSE) == CKAS_OK && ok;
         return release(name, owner) && ok;
     };
     for (const auto &test : kManagedCases) {
