@@ -1464,11 +1464,11 @@ void ScriptAsyncTaskBase::AdvanceAll() {
     }
 }
 
-void ScriptAsyncTaskBase::AdvanceFirst(bool successOnly) {
+bool ScriptAsyncTaskBase::AdvanceFirst(bool successOnly, bool deferTies) {
     if (m_Children.empty()) {
         Fail(successOnly ? "Async::Any requires at least one task."
                          : "Async::Race requires at least one task.");
-        return;
+        return false;
     }
 
     // A managed aggregate can miss a scheduling round. Input order is a
@@ -1476,6 +1476,7 @@ void ScriptAsyncTaskBase::AdvanceFirst(bool successOnly) {
     const bool managed = m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId);
     ScriptAsyncTaskBase *winner = nullptr;
     bool pending = false;
+    bool earlierPending = false;
     for (auto *child : m_Children) {
         if (!child) continue;
         if (!child->IsDone()) {
@@ -1483,8 +1484,10 @@ void ScriptAsyncTaskBase::AdvanceFirst(bool successOnly) {
             continue;
         }
         if (successOnly && !child->IsCompleted()) continue;
-        if (!winner || child->m_CompletionRound < winner->m_CompletionRound)
+        if (!winner || child->m_CompletionRound < winner->m_CompletionRound) {
             winner = child;
+            earlierPending = pending;
+        }
         if (!managed) break;
     }
     if (!winner) {
@@ -1499,8 +1502,13 @@ void ScriptAsyncTaskBase::AdvanceFirst(bool successOnly) {
                 errors << (child ? child->Error() : "Null async task.") << " ";
             Fail(errors.str());
         }
-        return;
+        return false;
     }
+
+    // Only an earlier input finishing later this round can displace this winner.
+    // Never publish a provisional result to a waiter or to FailOwner.
+    if (deferTies && managed && earlierPending && winner->m_CompletionRound == m_Scheduler->ManagedRound())
+        return true;
 
     if (!managed) {
         for (auto *other : m_Children)
@@ -1515,6 +1523,7 @@ void ScriptAsyncTaskBase::AdvanceFirst(bool successOnly) {
         std::string error;
         if (!CopyResultFrom(winner, error)) Fail(error);
     }
+    return false;
 }
 
 void ScriptAsyncTaskBase::AdvanceBBTask() {
@@ -2022,6 +2031,26 @@ void ScriptAsyncScheduler::Tick() {
     // the first task per owner, even when one resume consumes the whole frame.
     auto next = queues.upper_bound(m_LastOwner);
     double elapsed = 0;
+    Queue pendingTies;
+    auto dispatch = [&](ScriptAsyncTaskBase *task, bool deferTies) {
+        const auto start = Clock::now();
+        const auto owner = task->OwnerId();
+        const auto kind = task->Kind();
+        if (!task->IsDone() && (kind == ScriptAsyncTaskKind::Race || kind == ScriptAsyncTaskKind::Any)) {
+            if (task->AdvanceFirst(kind == ScriptAsyncTaskKind::Any, deferTies))
+                pendingTies.push_back(task);
+        } else {
+            task->Advance();
+        }
+        const double ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        elapsed += ms;
+        auto &result = m_Status.at(owner);
+        if (ms >= m_SlowMs) ++result.slow;
+        if (ms >= m_SlowMs || task->IsFailed())
+            result.diagnostic = fmt::format("owner {} task {} at {} took {:.3f} ms {}", owner,
+                task->m_TaskNumber, task->m_Origin, ms, task->Error());
+        if (task->m_Critical && task->IsFailed()) result.failed = true;
+    };
     std::map<std::pair<bool, unsigned long long>, unsigned> dispatches;
     for (unsigned n = 0; !queues.empty() && n < 256 && elapsed < m_ResumeMs;) {
         if (next == queues.end()) next = queues.begin();
@@ -2045,19 +2074,17 @@ void ScriptAsyncScheduler::Tick() {
         if (cursor >= queue.size()) cursor = 0;
         auto *task = queue[cursor++];
         m_LastOwner = owner;
-        const auto start = Clock::now();
-        task->Advance();
-        const double ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-        elapsed += ms;
-        auto &result = m_Status.at(owner);
-        if (ms >= m_SlowMs) ++result.slow;
-        if (ms >= m_SlowMs || task->IsFailed())
-            result.diagnostic = fmt::format("owner {} task {} at {} took {:.3f} ms {}", owner,
-                task->m_TaskNumber, task->m_Origin, ms, task->Error());
-        if (task->m_Critical && task->IsFailed()) result.failed = true;
+        dispatch(task, true);
         if (++current->second.dispatched >= queue.size())
             queues.erase(current);
     }
+    // Settle only already-budgeted aggregates. Creation order puts nested
+    // aggregates before their observers, independent of the dispatch cursor.
+    std::sort(pendingTies.begin(), pendingTies.end(), [](auto *a, auto *b) {
+        return a->m_TaskNumber < b->m_TaskNumber;
+    });
+    for (auto *task : pendingTies)
+        if (!task->IsDone()) dispatch(task, false);
     // Distinguish synchronous completions between two scheduler rounds.
     ++m_ManagedRound;
     RemoveFinishedTrackedTasks();

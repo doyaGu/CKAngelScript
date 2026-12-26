@@ -140,7 +140,8 @@ private:
     void AdvanceDelay();
     void AdvanceScript();
     void AdvanceAll();
-    void AdvanceFirst(bool successOnly);
+    // True only when a provisional winner needs a round-end tie break.
+    bool AdvanceFirst(bool successOnly, bool deferTies = false);
     void AdvanceBBTask();
     void AdvanceGraphTask();
     void AdvanceMessageWait();

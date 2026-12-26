@@ -62,6 +62,82 @@ constexpr ManagedAsyncCase kManagedCases[] = {
         }
         int Result() { return parent.IsFailed() ? 1 : 0; }
     )", 3, true},
+    {"RaceControl", R"(
+        AsyncTask<void>@ wait, boom, race;
+        void Boom() { Await(wait); int zero = 0; int value = 3 / zero; }
+        void Begin() {
+            @wait = Async::Delay(2);
+            @boom = Async::Spawn(AsyncVoidFunc(Boom));
+            array<AsyncTask<void>@> group = {boom, wait};
+            @race = Async::Race(group);
+            race.FailOwner();
+        }
+        int Result() {
+            return boom.IsFailed() && wait.IsCompleted() && race.IsFailed() ? 1 : 0;
+        }
+    )", 2, true},
+    {"TieRotation", R"(
+        AsyncTask<void>@ wait, boom, race;
+        void Boom() { Await(wait); int zero = 0; int value = 3 / zero; }
+        void Idle() { Await(wait); }
+        void Begin() {
+            @wait = Async::Delay(2);
+            @boom = Async::Spawn(AsyncVoidFunc(Boom));
+            // Force the next round to visit the aggregate before input 0.
+            for (int i = 0; i < 63; ++i) Async::Spawn(AsyncVoidFunc(Idle));
+            array<AsyncTask<void>@> group = {boom, wait};
+            @race = Async::Race(group);
+            race.FailOwner();
+        }
+        int Result() {
+            return boom.IsFailed() && wait.IsCompleted() && race.IsFailed() ? 1 : 0;
+        }
+    )", 2, true},
+    {"AnyControl", R"(
+        AsyncTask<void>@ wait;
+        AsyncTask<int>@ first, second, chosen;
+        int winner = 0;
+        int A() { Await(wait); return 41; }
+        int B() { Await(wait); return 42; }
+        void Read() { Await(chosen, winner); }
+        void Begin() {
+            @wait = Async::Delay(2);
+            @first = Async::Spawn(AsyncIntFunc(A));
+            @second = Async::Spawn(AsyncIntFunc(B));
+            array<AsyncTask<int>@> group = {first, second};
+            Async::Any(group, @chosen);
+            Async::Spawn(AsyncVoidFunc(Read));
+        }
+        int tick = 0;
+        int Result() {
+            if (++tick == 2 && (!first.IsCompleted() || !second.IsCompleted() || !chosen.IsCompleted())) return -1;
+            return winner == 41 ? 1 : 0;
+        }
+    )", 3},
+    {"TieAny", R"(
+        AsyncTask<void>@ wait;
+        AsyncTask<int>@ first, second, chosen;
+        int winner = 0;
+        int A() { Await(wait); return 41; }
+        int B() { Await(wait); return 42; }
+        void Read() { Await(chosen, winner); }
+        void Idle() { Await(wait); }
+        void Begin() {
+            @wait = Async::Delay(2);
+            @first = Async::Spawn(AsyncIntFunc(A));
+            // Force the next round to visit the aggregate before input 0.
+            for (int i = 0; i < 63; ++i) Async::Spawn(AsyncVoidFunc(Idle));
+            @second = Async::Spawn(AsyncIntFunc(B));
+            array<AsyncTask<int>@> group = {first, second};
+            Async::Any(group, @chosen);
+            Async::Spawn(AsyncVoidFunc(Read));
+        }
+        int tick = 0;
+        int Result() {
+            if (++tick == 2 && (!first.IsCompleted() || !second.IsCompleted() || !chosen.IsCompleted())) return -1;
+            return winner == 41 ? 1 : 0;
+        }
+    )", 3},
     {"RaceOrder", R"(
         AsyncTask<void>@ race;
         void Begin() {
