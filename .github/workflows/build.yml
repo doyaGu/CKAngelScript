@@ -1,6 +1,7 @@
 name: Build
 
 on:
+  workflow_dispatch:
   push:
     branches: [ "main" ]
     tags: [ "v*" ]
@@ -176,17 +177,74 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  verify-release:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [ api-catalog ]
+    # Trusted release runners provide both original engine DLLs and the SDL SDK.
+    runs-on: [self-hosted, Windows, X64, bml-release]
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: virtools
+            arch: x86
+          - runtime: sdl
+            arch: x64
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - uses: actions/checkout@v6.0.2
+        if: matrix.runtime == 'virtools'
+        with:
+          repository: doyaGu/Virtools-SDK-2.1
+          ref: 175bcb12d829c687359b90615be53524cdba0132
+          path: Virtools-SDK-2.1
+      - uses: TheMrMilchmann/setup-msvc-dev@v4.0.0
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build and replay both SDK consumers from the release ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $runtime = '${{ matrix.runtime }}'
+          $dyn = "$PWD/DynCall"
+          ./tools/Prepare-DynCall.ps1 -InstallRoot $dyn -WorkRoot "$PWD/dyn-build" -Configuration Release
+          if ($runtime -eq 'virtools') {
+            if (!$env:CKAS_ENGINE_TEST_RUNTIME_DIR) { throw 'Missing CKAS_ENGINE_TEST_RUNTIME_DIR' }
+            $sdk = @("-DVIRTOOLS_SDK_PATH=$PWD/Virtools-SDK-2.1",
+                     "-DCKAS_ENGINE_TEST_RUNTIME_DIR=$env:CKAS_ENGINE_TEST_RUNTIME_DIR")
+          } else {
+            if (!$env:BML_RELEASE_CMAKE_PREFIX_PATH) { throw 'Missing BML_RELEASE_CMAKE_PREFIX_PATH' }
+            $sdk = @("-DCMAKE_PREFIX_PATH=$env:BML_RELEASE_CMAKE_PREFIX_PATH")
+          }
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCKAS_RUNTIME=$runtime" @sdk `
+            -DCKAS_BUILD_CORE_TESTS=ON -DCKAS_BUILD_SELF_TESTS=ON -DCKAS_ENABLE_DYNCALL=ON `
+            "-DDYNCALL_ROOT=$dyn" "-DDYNCALLBACK_ROOT=$dyn" "-DDYNLOAD_ROOT=$dyn"
+          cmake --build build
+          ctest --test-dir build -C Release --no-tests=error --output-on-failure
+          python tools/verify_release_package.py build packages
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: verified-${{ matrix.runtime }}-${{ matrix.arch }}
+          path: packages/*.zip
+          if-no-files-found: error
+
   package-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ api-catalog, validate-release, build ]
+    needs: [ api-catalog, validate-release, build, verify-release ]
     runs-on: windows-latest
 
     steps:
-      - name: Download Release distribution
+      - name: Download verified Release archives
         uses: actions/download-artifact@v8.0.1
         with:
-          name: CKAngelScript-${{ github.ref_name }}-Release
-          path: ${{ github.workspace }}\artifacts\release
+          pattern: verified-*
+          merge-multiple: true
+          path: ${{ env.PACKAGE_DIR }}
 
       - name: Download Debug distribution
         uses: actions/download-artifact@v8.0.1
@@ -198,7 +256,15 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "${{ env.PACKAGE_DIR }}" | Out-Null
-          Compress-Archive -Path "${{ github.workspace }}\artifacts\release\*" -DestinationPath "${{ env.PACKAGE_DIR }}\CKAngelScript-${{ github.ref_name }}-Release.zip" -Force
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          foreach ($target in 'virtools-windows-x86', 'sdl-windows-x64') {
+            if (!(Test-Path -LiteralPath "$env:PACKAGE_DIR/CKAngelScript-$version-$target.zip")) {
+              throw "Missing verified archive for $target"
+            }
+          }
+          # Preserve the historical x86 asset name for existing downloaders.
+          Copy-Item -LiteralPath "$env:PACKAGE_DIR/CKAngelScript-$version-virtools-windows-x86.zip" `
+            -Destination "$env:PACKAGE_DIR/CKAngelScript-$env:GITHUB_REF_NAME-Release.zip"
           Compress-Archive -Path "${{ github.workspace }}\artifacts\debug\*" -DestinationPath "${{ env.PACKAGE_DIR }}\CKAngelScript-${{ github.ref_name }}-Debug.zip" -Force
 
       - name: Upload release package artifact
