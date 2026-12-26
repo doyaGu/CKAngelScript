@@ -11,7 +11,7 @@ class ScriptModuleStateStore;
 
 class ScriptModuleMutationPolicy {
 public:
-    static CKAS_STATUS CheckRuntimeHandlesReleased(const ScriptManager &manager,
+    static CKAS_STATUS CheckRuntimeHandlesReleased(ScriptManager &manager,
                                                    const ScriptHandleRegistry &handles,
                                                    const ScriptAsyncScheduler *asyncScheduler,
                                                    ScriptApiDiagnostics &diagnostics,
@@ -27,7 +27,7 @@ public:
                                                    ScriptApiDiagnostics &diagnostics,
                                                    const char *moduleName,
                                                    CKAngelScriptResult *result);
-    static CKAS_STATUS CheckReplaceOrUnloadAllowed(const ScriptManager &manager,
+    static CKAS_STATUS CheckReplaceOrUnloadAllowed(ScriptManager &manager,
                                                    const ScriptHandleRegistry &handles,
                                                    const ScriptAsyncScheduler *asyncScheduler,
                                                    const ScriptModuleStateStore &stateStore,

@@ -258,7 +258,8 @@ private:
     unsigned long long m_NextTask = 0;
     struct ManagedStatus {
         unsigned long long group = 0;
-        bool enabled = true;
+        // Binding alone must not allow work outside the shared generation quota.
+        bool enabled = false;
         std::string diagnostic;
         bool failed = false;
         unsigned slow = 0;

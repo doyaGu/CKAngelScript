@@ -55,10 +55,6 @@ CKAS_STATUS ScriptManager::UnloadModule(const char *moduleName, CKAngelScriptRes
         m_ImportBinder,
         m_Diagnostics,
         m_PublicCallbackDepth};
-    if (auto script = moduleName ? GetCachedScript(moduleName) : nullptr;
-        script && script->asyncOwner && m_AsyncScheduler &&
-        m_AsyncScheduler->HasManagedOwner(script->asyncOwner))
-        return StoreApiResult(result, CKAS_INVALIDSTATE, 0, "Drain the managed async owner before unloading.");
     return m_ModuleRegistry.Unload(context, moduleName, result);
 }
 

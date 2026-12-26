@@ -11,12 +11,20 @@
 #include "ScriptModuleStateStore.h"
 
 CKAS_STATUS ScriptModuleMutationPolicy::CheckRuntimeHandlesReleased(
-    const ScriptManager &manager,
+    ScriptManager &manager,
     const ScriptHandleRegistry &handles,
     const ScriptAsyncScheduler *asyncScheduler,
     ScriptApiDiagnostics &diagnostics,
     const char *moduleName,
     CKAngelScriptResult *result) {
+    // All public mutation paths, including bytecode replacement, pass through
+    // here. An idle owner still belongs to the old module until Drain succeeds.
+    if (auto script = manager.GetCachedScript(moduleName);
+        script && script->asyncOwner && asyncScheduler &&
+        asyncScheduler->HasManagedOwner(script->asyncOwner)) {
+        return diagnostics.StoreResult(result, CKAS_INVALIDSTATE, 0,
+                                       "Drain the managed async owner before replacing or unloading.");
+    }
     if (manager.HasInternalModuleConsumerForModule(moduleName)) {
         return diagnostics.StoreResult(result,
                                        CKAS_INUSE,
@@ -77,7 +85,7 @@ CKAS_STATUS ScriptModuleMutationPolicy::CheckOwnedRetirementAllowed(
 }
 
 CKAS_STATUS ScriptModuleMutationPolicy::CheckReplaceOrUnloadAllowed(
-    const ScriptManager &manager,
+    ScriptManager &manager,
     const ScriptHandleRegistry &handles,
     const ScriptAsyncScheduler *asyncScheduler,
     const ScriptModuleStateStore &stateStore,
