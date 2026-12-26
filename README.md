@@ -14,6 +14,32 @@ The SDL plugin uses the same CK2, VxMath and SDL libraries as its host.
 The Virtools Win32 plugin runs with the Virtools 2.1 SDK and BallancePlayer's
 x86 engine. BML+ can run with a prebuilt plugin for either runtime.
 
+## Windows release verification
+
+Use the Release configuration with DynCall 1.4, AngelScript 2.39.0, core
+tests and self-tests enabled. The `verify-release` workflow job uses a
+Windows x64 runner labelled `bml-release`. Set `CKAS_ENGINE_TEST_RUNTIME_DIR`
+to the original x86 engine DLL directory and `BML_RELEASE_CMAKE_PREFIX_PATH`
+to the matching NeMo2 and SDL3 SDK prefixes. The workflow runs on tags and
+can be dispatched manually without publishing a release.
+
+From a full checkout containing v0.6.0, run these commands in the matching
+MSVC environment for each configured build tree.
+
+```powershell
+cmake --build $build --config Release
+ctest --test-dir $build -C Release --no-tests=error --output-on-failure
+python tools/verify_release_package.py $build packages
+```
+
+The verifier installs to a fresh directory, creates a ZIP and tests the
+extracted SDK. It links the public imports and runs the API 9 and API 8 engine
+consumers. The API 8 fixture uses the original header and test source with
+only its version check widened. The packages are named
+`CKAngelScript-0.7.0-virtools-windows-x86.zip` and
+`CKAngelScript-0.7.0-sdl-windows-x64.zip`. The historical Release filename
+remains an alias for the verified x86 archive.
+
 ## Documentation Map
 
 | Topic | Start here |

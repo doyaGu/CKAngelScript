@@ -2,6 +2,31 @@
 
 CKAngelScript async tasks provide cooperative suspension inside the script scheduler. They are frame-based, not OS threads.
 
+## Managed modules in API 9
+
+A host must initialize a managed module, bind its owner and enable a nonzero
+quota group before scheduling work. All live generations of one Mod share that
+group. Host callbacks cannot call `Await`, even on a finished task. Only a
+running managed task can await another task of the same owner.
+
+- Failed waits and closed wait cycles fail the waiting task even inside
+  `try/catch`. A cancelled wait produces cancellation. Mark a pending task
+  with `FailOwner()` to report its failure to the host. Cancellation never
+  sets the failure flag.
+- `All` preserves input positions and duplicate handles. `Race` takes the
+  first terminal result. `Any` takes the first success. The earliest scheduler
+  round wins even when the aggregate is dispatched later. Input order resolves
+  ties within one round. Cancelling a managed aggregate leaves its children alone.
+- `Delay(n)` advances once per eligible scheduler frame regardless of the
+  dispatch quota. Paused processing or a closed owner gate freezes the timer.
+  Execution budgets may still defer the waiting script's next resume.
+- A host can pass opaque `BBTask@` and `GraphTask@` handles to `Async::Wait`.
+  The managed script observes completion through the returned async task.
+  Only the original owner drives or destroys the engine task. Cancelling the
+  wait or draining the observer releases its observation.
+
+The frame and engine control operations below apply to ordinary hosts.
+
 ## Core Type
 
 `AsyncTask<T>` is a reference type. Common methods:

@@ -1913,6 +1913,7 @@ class any {
 class AsyncTask<T> {
     bool Cancel();
     string Error() const;
+    bool FailOwner();
     bool IsCancelled() const;
     bool IsCompleted() const;
     bool IsDone() const;

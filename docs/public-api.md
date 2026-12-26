@@ -4,6 +4,31 @@ External plugins use the C ABI declared in `include/CKAngelScript.h`. The ABI is
 
 For C++ callers, the same header provides `CKAngelScriptApi`, a small non-owning wrapper over the C functions, plus move-only RAII wrappers for object/function/method/execution handles.
 
+## Upgrading to 0.7.0
+
+This SDK targets AngelScript 2.39.0. API 9 retains the API 8 exports, structure
+prefixes and calling conventions. Existing DEFAULT modules keep their ordinary
+scheduler and engine access. Hosts that required exactly API 8 must update
+their version check and rebuild. The runtime reports its real version.
+
+1. Read `CKAngelScriptGetApiVersion()` before borrowing engine interfaces.
+   The common SDK accepts `CKAS_MIN_COMPATIBLE_API_VERSION` through
+   `CKAS_API_VERSION` (8–9). Managed hosts require version 9.
+2. Resolve the symbols your host uses and check each required feature with
+   `CKAngelScriptHasFeature`. A symbol or feature that is absent makes the
+   corresponding service unavailable. A managed host must not silently load
+   a script as DEFAULT.
+3. Use both headers from the same package. Select the archive that matches
+   the runtime, platform and architecture in `share/CKAngelScript/CKAngelScript.runtime.json`.
+
+| API 9 capability | New exports |
+| --- | --- |
+| `CKAS_FEATURE_MANAGED_FILES` | `CKAngelScriptLoadManagedModule` |
+| `CKAS_FEATURE_MANAGED_INCLUDES` | `CKAngelScriptLoadMappedManagedModule` |
+| `CKAS_FEATURE_MANAGED_INITIALIZATION` | `CKAngelScriptInitializeManagedModule` |
+| `CKAS_FEATURE_MANAGED_ASYNC` | `CKAngelScriptConfigureManagedAsync`, `CKAngelScriptBindAsyncOwner`, `CKAngelScriptGateAsyncOwner`, `CKAngelScriptReadAsyncOwner`, `CKAngelScriptAsyncOwnerDiagnostic`, `CKAngelScriptStopAsyncOwner`, `CKAngelScriptDrainAsyncOwner` |
+| Borrowed dictionary iteration (check the symbol directly) | `CKAngelScriptVisitDictionary` |
+
 ## API 9 managed snapshots
 
 Check API version 9, the managed files, initialization and includes features,
@@ -30,8 +55,8 @@ CKAngelScript API 8 requires AngelScript 2.39.0. Rebuild native extensions with
 both headers from the same SDK. AngelScript changed the signatures of
 `RegisterEnum`, `RegisterEnumValue` and `GetEnumValueByIndex`, and the layout
 of C++ interfaces such as `asITypeInfo`. The soft loader rejects API 7.
-Direct consumers must check `CKAngelScriptGetApiVersion() == CKAS_API_VERSION`
-before registering extensions or borrowing any engine interfaces.
+For new consumers, follow the API 9 negotiation procedure above before
+registering extensions or borrowing any engine interfaces.
 
 The typed helpers `CKAngelScriptArgSetInt` and `CKAngelScriptResultGetInt`
 accept `int` and 32-bit enums passed by value. Other enum widths and references
@@ -475,13 +500,13 @@ Typed result helpers clear their writable out parameters before validation. `CKA
 
 ### Managed asynchronous work (API 9)
 
-Check `CKAS_FEATURE_MANAGED_ASYNC` and resolve all three symbols. On the
+Check `CKAS_FEATURE_MANAGED_ASYNC` and resolve all seven async exports. On the
 engine thread, call `CKAngelScriptBindAsyncOwner` once for the initialized
 module generation at activation. Treat its output as an opaque capability.
 Calls from that module and tasks spawned by it inherit this owner.
 Synchronous managed calls cannot await a task, including a completed task.
 
-Before dispatch, use `CKAngelScriptGateAsyncOwner` with the same nonzero
+New owners start closed. Before dispatch, use `CKAngelScriptGateAsyncOwner` with the same nonzero
 quota group for all generations of a Mod. A disabled owner cannot schedule
 or resume work. Gating fails while the owner is executing. The group cannot
 be changed after assignment. Copy the latest borrowed diagnostic from
@@ -490,16 +515,16 @@ Close admission with `CKAngelScriptStopAsyncOwner`, then call
 `CKAngelScriptDrainAsyncOwner` outside script execution at a safe point.
 Drain cancels tracked work and invalidates the capability. If called while
 script code is executing, retry at the next safe point. Unload the module
-only after successful drain. A module discarded before binding needs no drain.
+only after successful drain. The same rule applies to source, compile and bytecode replacement. A module discarded before binding needs no drain.
 
 ### Managed scheduler limits (API 9)
 
-Call \`CKAngelScriptConfigureManagedAsync\` on the engine thread with positive
+Call `CKAngelScriptConfigureManagedAsync` on the engine thread with positive
 global and per-owner outstanding limits and finite positive millisecond budgets.
 The scheduler rotates owners and tasks between frames. A long resume finishes
-cooperatively. \`CKAngelScriptReadAsyncOwner\` returns the cumulative slow-resume
+cooperatively. `CKAngelScriptReadAsyncOwner` returns the cumulative slow-resume
 count and a sticky failure bit until drain. Mark a pending managed task with
-\`task.FailOwner()\` to opt into failure propagation. Cancellation never sets the bit.
+`task.FailOwner()` to opt into failure propagation. Cancellation never sets the bit.
 A managed aggregate observes its children. Cancelling it leaves them running.
 The ordinary scheduler retains its original policies.
 

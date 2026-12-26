@@ -918,7 +918,8 @@ CKAS_API CKAS_STATUS CKAngelScriptReadAsyncOwner(CKAngelScript *, CKAS_AsyncOwne
                                                 CKBOOL *failed, CKDWORD *slowResumes);
 CKAS_API CKAS_STATUS CKAngelScriptBindAsyncOwner(CKAngelScript *, const char *moduleName,
                                                 CKDWORD generation, CKAS_AsyncOwnerHandle *out);
-/* Main-thread admission gate. Equal nonzero quota groups share limits across generations.
+/* New owners start disabled. Enable with a nonzero quota group before scheduling.
+ * Main-thread admission gate. Equal nonzero quota groups share limits across generations.
  * Closing the reversible gate fails while this owner is executing. Stop is irreversible. */
 CKAS_API CKAS_STATUS CKAngelScriptGateAsyncOwner(CKAngelScript *, CKAS_AsyncOwnerHandle,
                                                 unsigned long long quotaGroup, CKBOOL enabled);
