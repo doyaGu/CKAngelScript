@@ -1,0 +1,195 @@
+#pragma once
+
+// Each case owns a separate module generation. Begin starts work synchronously,
+// Result checks observable state after each engine tick (1 = expected, 0 = pending).
+struct ManagedAsyncCase {
+    const char *name;
+    const char *code;
+    int ticks;
+    bool ownerFailed = false;
+    bool rejectBegin = false;
+};
+
+constexpr ManagedAsyncCase kManagedCases[] = {
+    {"BeforeGate", R"(
+        void Begin() { Async::Delay(1); }
+    )", 0, false, true},
+    {"CatchSelf", R"(
+        AsyncTask<void>@ self;
+        void Loop() { try { Await(self); } catch { return; } }
+        void Begin() { @self = Async::Spawn(AsyncVoidFunc(Loop)); self.FailOwner(); }
+        int Result() { return self.IsFailed() ? 1 : 0; }
+    )", 2, true},
+    {"ImmediateFailure", R"(
+        AsyncTask<void>@ child, parent;
+        void Call() { try { Await(child); } catch { return; } }
+        void Begin() {
+            array<AsyncTask<void>@> empty;
+            @child = Async::Any(empty);
+            @parent = Async::Spawn(AsyncVoidFunc(Call));
+            parent.FailOwner();
+        }
+        int Result() { return parent.IsFailed() ? 1 : 0; }
+    )", 3, true},
+    {"DeferredFailure", R"(
+        AsyncTask<void>@ child, parent;
+        void Call() { try { Await(child); } catch { return; } }
+        void Begin() {
+            @parent = Async::Spawn(AsyncVoidFunc(Call));
+            parent.FailOwner();
+            array<AsyncTask<void>@> empty;
+            @child = Async::Any(empty);
+        }
+        int Result() { return parent.IsFailed() ? 1 : 0; }
+    )", 3, true},
+    {"RaceOrder", R"(
+        AsyncTask<void>@ race;
+        void Begin() {
+            AsyncTask<void>@ a = Async::Delay(1);
+            AsyncTask<void>@ b = Async::Delay(100);
+            array<AsyncTask<void>@> group = {a,b};
+            @race = Async::Race(group);
+            race.FailOwner();
+            b.Cancel();
+        }
+        int Result() { return race.IsCancelled() ? 1 : 0; }
+    )", 2},
+    {"FrameRace", R"(
+        AsyncTask<void>@ race;
+        void Begin() {
+            AsyncTask<void>@ a = Async::Delay(2);
+            array<AsyncTask<void>@> empty;
+            AsyncTask<void>@ b = Async::Any(empty);
+            // Exhaust the 64 dispatches before the aggregate is visited.
+            for (int i=0; i<62; i++) Async::Delay(30);
+            array<AsyncTask<void>@> group = {a,b};
+            @race = Async::Race(group);
+            race.FailOwner();
+        }
+        int Result() { return race.IsFailed() ? 1 : 0; }
+    )", 5, true},
+    {"FrameRaceScriptBudget", R"(
+        AsyncTask<void>@ race, wait;
+        void Idle() { Await(wait); }
+        void Begin() {
+            @wait = Async::Delay(2);
+            array<AsyncTask<void>@> empty;
+            AsyncTask<void>@ b = Async::Any(empty);
+            // Exhaust the 64 dispatches before the aggregate is visited.
+            for (int i=0; i<63; i++) Async::Spawn(AsyncVoidFunc(Idle));
+            array<AsyncTask<void>@> group = {wait,b};
+            @race = Async::Race(group);
+            race.FailOwner();
+        }
+        int Result() { return race.IsFailed() ? 1 : 0; }
+    )", 5, true},
+    {"FrameAny", R"(
+        AsyncTask<int>@ task;
+        int First() { return 41; }
+        int Second() { return 42; }
+        int value = 0;
+        void Read() { Await(task, value); }
+        void Begin() {
+            AsyncTask<int>@ a = Async::Spawn(AsyncIntFunc(First));
+            AsyncTask<int>@ b = Async::Spawn(AsyncIntFunc(Second));
+            array<AsyncTask<int>@> group = {b,a};
+            Async::Any(group, @task);
+            Async::Spawn(AsyncVoidFunc(Read));
+        }
+        int Result() { return value == 42 ? 1 : 0; }
+    )", 4},
+    {"AnyDelayed", R"(
+        AsyncTask<int>@ task, a, b;
+        AsyncTask<void>@ wait;
+        int First() { return 41; }
+        int Second() { Await(wait); return 42; }
+        int value = 0;
+        void Read() { Await(task, value); }
+        void Begin() {
+            @wait = Async::Delay(2);
+            @b = Async::Spawn(AsyncIntFunc(Second));
+            @a = Async::Spawn(AsyncIntFunc(First));
+            Async::Spawn(AsyncVoidFunc(Read));
+            for (int i=0; i<60; i++) Async::Delay(30);
+            array<AsyncTask<int>@> group = {b,a};
+            Async::Any(group, @task);
+        }
+        int Result() { return value == 41 && b.IsCompleted() ? 1 : 0; }
+    )", 6},
+    {"AnyDelayedScriptBudget", R"(
+        AsyncTask<int>@ task, a, b;
+        AsyncTask<void>@ wait;
+        int First() { return 41; }
+        int Second() { Await(wait); return 42; }
+        int value = 0;
+        void Read() { Await(task, value); }
+        void Idle() { Await(wait); }
+        void Begin() {
+            @wait = Async::Delay(2);
+            @b = Async::Spawn(AsyncIntFunc(Second));
+            @a = Async::Spawn(AsyncIntFunc(First));
+            Async::Spawn(AsyncVoidFunc(Read));
+            for (int i=0; i<61; i++) Async::Spawn(AsyncVoidFunc(Idle));
+            array<AsyncTask<int>@> group = {b,a};
+            Async::Any(group, @task);
+        }
+        int Result() { return value == 41 && b.IsCompleted() ? 1 : 0; }
+    )", 6},
+    {"RepeatAll", R"(
+        AsyncTask<array<int>@>@ all;
+        int First() { return 41; }
+        int Second() { return 42; }
+        array<int>@ values;
+        void Read() { Await(@all, @values); }
+        void Begin() {
+            AsyncTask<int>@ a = Async::Spawn(AsyncIntFunc(First));
+            AsyncTask<int>@ b = Async::Spawn(AsyncIntFunc(Second));
+            array<AsyncTask<int>@> group = {b,a,b};
+            Async::All(group, @all);
+            Async::Spawn(AsyncVoidFunc(Read));
+        }
+        int Result() {
+            return values !is null && values.length()==3 && values[0]==42 &&
+                   values[1]==41 && values[2]==42 ? 1 : 0;
+        }
+    )", 4},
+    {"DelayBudget", R"(
+        AsyncTask<void>@ a, b;
+        int tick = 0;
+        void Begin() {
+            @a = Async::Delay(3);
+            for(int i=0; i<127; i++) Async::Delay(30);
+            @b = Async::Delay(3);
+        }
+        int Result() {
+            ++tick;
+            return a.IsCompleted() == (tick>=3) && b.IsCompleted() == (tick>=3) ? 1 : -1;
+        }
+    )", 4},
+    {"CancelChain", R"(
+        AsyncTask<void>@ a, b;
+        void Call() { Await(a); }
+        void Begin() {
+            @a = Async::Delay(100);
+            a.Cancel();
+            @b = Async::Spawn(AsyncVoidFunc(Call));
+            b.FailOwner();
+        }
+        int Result() { return b.IsCancelled() ? 1 : 0; }
+    )", 3},
+    {"AwaitSyncDone", R"(
+        void Begin() { AsyncTask<void>@ t = Async::Delay(5); t.Cancel(); try { Await(t); } catch {} }
+    )", 0, false, true},
+    {"AwaitSyncLive", R"(
+        void Begin() { try { Await(Async::Delay(5)); } catch {} }
+    )", 0, false, true},
+    {"WaitBB", R"(
+        void Observe(BBTask@ t) { AsyncTask<void>@ work = Async::Wait(t); work.Cancel(); }
+        void Begin() { Observe(null); }
+    )", 0},
+    {"WaitGraph", R"(
+        void Observe(GraphTask@ t) { AsyncTask<void>@ work = Async::Wait(t); work.Cancel(); }
+        void Begin() { Observe(null); }
+    )", 0},
+    {"ReplaceBound", "void Begin() {}", 0},
+};

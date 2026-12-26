@@ -15,6 +15,7 @@
 #include "CKAngelScript.h"
 #include "CKPluginManager.h"
 #include "ScriptObjectIdentity.h"
+#include "ManagedAsyncCases.h"
 
 namespace {
 
@@ -57,6 +58,7 @@ struct PublicApiSymbols {
     decltype(&CKAngelScriptInitFunctionOptions) InitFunctionOptions = nullptr;
     decltype(&CKAngelScriptInitFunctionExecutionOptions) InitFunctionExecutionOptions = nullptr;
     decltype(&CKAngelScriptInitExecutionStepOptions) InitExecutionStepOptions = nullptr;
+    decltype(&CKAngelScriptCompileModule) Compile = nullptr;
     decltype(&CKAngelScriptLoadModule) LoadModule = nullptr;
     decltype(&CKAngelScriptUnloadModule) UnloadModule = nullptr;
     decltype(&CKAngelScriptGetModuleGeneration) GetModuleGeneration = nullptr;
@@ -129,6 +131,7 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(StopOwner, CKAngelScriptStopAsyncOwner)
         CKAS_RESOLVE_SYMBOL(DrainOwner, CKAngelScriptDrainAsyncOwner)
         CKAS_RESOLVE_SYMBOL(Initialize, CKAngelScriptInitializeManagedModule)
+        CKAS_RESOLVE_SYMBOL(Compile, CKAngelScriptCompileModule)
         CKAS_RESOLVE_SYMBOL(LoadModule, CKAngelScriptLoadModule)
         CKAS_RESOLVE_SYMBOL(UnloadModule, CKAngelScriptUnloadModule)
         CKAS_RESOLVE_SYMBOL(GetModuleGeneration, CKAngelScriptGetModuleGeneration)
@@ -146,6 +149,96 @@ struct PublicApiSymbols {
         return true;
     }
 };
+
+bool RunManagedAsyncCases(CKContext *context, PublicApiSymbols &api, CKAngelScript *manager,
+                          asIScriptEngine *engine, std::string &error) {
+    CKAngelScriptAsyncLimits limits{sizeof(limits), 4096, 512, 1000, 500};
+    if (api.ConfigureManaged(manager, &limits) != CKAS_OK) return false;
+    auto execute = [&](const char *name, const char *function, int *value = nullptr) {
+        auto *ctx = engine->CreateContext();
+        if (!ctx) return -1;
+        int rc = ctx->Prepare(engine->GetModule(name)->GetFunctionByName(function));
+        if (rc >= 0) rc = ctx->Execute();
+        if (value && rc == asEXECUTION_FINISHED) *value = static_cast<int>(ctx->GetReturnDWord());
+        ctx->Release();
+        return rc;
+    };
+    auto bind = [&](const char *name, const char *source, CKAS_AsyncOwnerHandle &owner) {
+        CKAngelScriptLoadOptions load{};
+        api.InitLoadOptions(&load);
+        load.ModuleName = name;
+        load.Code = source;
+        CKAngelScriptResult detail{};
+        api.InitResult(&detail);
+        if (api.LoadManaged(manager, &load, &detail) != CKAS_OK) {
+            if (detail.ErrorMessage) std::cerr << detail.ErrorMessage << '\n';
+            return false;
+        }
+        auto generation = api.GetModuleGeneration(manager, name);
+        return api.Initialize(manager, name, generation, nullptr) == CKAS_OK &&
+               api.BindOwner(manager, name, generation, &owner) == CKAS_OK && owner;
+    };
+    auto release = [&](const char *name, CKAS_AsyncOwnerHandle owner) {
+        return api.StopOwner(manager, owner) == CKAS_OK &&
+               api.DrainOwner(manager, owner) == CKAS_OK &&
+               api.UnloadModule(manager, name, nullptr) == CKAS_OK;
+    };
+    auto check = [&](const ManagedAsyncCase &test) {
+        CKAS_AsyncOwnerHandle owner = 0;
+        const auto *name = test.name;
+        if (!bind(name, test.code, owner)) return false;
+        if (std::strcmp(name, "BeforeGate") && api.Gate(manager, owner, 123, TRUE) != CKAS_OK)
+            return false;
+        bool ok = execute(name, "Begin") == (test.rejectBegin ? asEXECUTION_EXCEPTION : asEXECUTION_FINISHED);
+        if (!std::strcmp(name, "ReplaceBound")) {
+            auto generation = api.GetModuleGeneration(manager, name);
+            CKAngelScriptLoadOptions replacement{};
+            api.InitLoadOptions(&replacement);
+            replacement.ModuleName = name;
+            replacement.Code = "int Replacement(){ return 2; }";
+            replacement.Flags = CKAS_LOAD_REPLACEEXISTING;
+            ok = ok && api.UnloadModule(manager, name, nullptr) == CKAS_INVALIDSTATE &&
+                 api.LoadModule(manager, &replacement, nullptr) == CKAS_INVALIDSTATE &&
+                 api.Compile(manager, name, replacement.Code, CKAS_COMPILE_REPLACEEXISTING, nullptr) == CKAS_INVALIDSTATE &&
+                 api.GetModuleGeneration(manager, name) == generation;
+        }
+        for (int i = 0; ok && i < test.ticks; ++i) {
+            int result = 0;
+            ok = context->GetManagerByGuid(kScriptManagerGuid)->PreProcess() == CK_OK &&
+                 execute(name, "Result", &result) == asEXECUTION_FINISHED && result >= 0 &&
+                 (i + 1 < test.ticks || result == 1);
+        }
+        CKBOOL failed = FALSE;
+        CKDWORD slow = 0;
+        ok = ok && api.OwnerStatus(manager, owner, &failed, &slow) == CKAS_OK &&
+             (failed != FALSE) == test.ownerFailed;
+        if (!std::strcmp(name, "CatchSelf")) {
+            const auto *message = api.Diagnostic(manager, owner);
+            ok = ok && message && std::strstr(message, "cycle") && std::strstr(message, " -> ");
+        }
+        return release(name, owner) && ok;
+    };
+    for (const auto &test : kManagedCases) {
+        if (!check(test)) error += std::string(" Managed case failed: ") + test.name;
+    }
+
+    // GroupLate: neither generation may queue work before joining its shared budget.
+    limits.PerOwner = 1;
+    CKAS_AsyncOwnerHandle a = 0, b = 0;
+    const char *code = "void Begin() { Async::Delay(60); }";
+    if (api.ConfigureManaged(manager, &limits) != CKAS_OK ||
+        !bind("Earlier", code, a) || !bind("Later", code, b) ||
+        execute("Earlier", "Begin") != asEXECUTION_EXCEPTION ||
+        execute("Later", "Begin") != asEXECUTION_EXCEPTION ||
+        api.Gate(manager, a, 311, TRUE) != CKAS_OK || api.Gate(manager, b, 311, TRUE) != CKAS_OK ||
+        execute("Earlier", "Begin") != asEXECUTION_FINISHED ||
+        execute("Later", "Begin") != asEXECUTION_EXCEPTION ||
+        !release("Earlier", a) || execute("Later", "Begin") != asEXECUTION_FINISHED ||
+        !release("Later", b)) {
+        error += " Managed case failed: GroupLate";
+    }
+    return error.empty();
+}
 
 bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error) {
     PublicApiSymbols api;
@@ -269,6 +362,7 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         return false;
     }
     if (!api.HasFeature(CKAS_FEATURE_MANAGED_ASYNC)) return false;
+    if (!RunManagedAsyncCases(context, api, manager, engine, error)) return false;
     CKAngelScriptAsyncLimits managed{sizeof(managed), 2, 1, 1.0, 5.0};
     CKBOOL fault = FALSE;
     CKDWORD slow = 0;
@@ -356,9 +450,9 @@ bool RunEnumProbe(CKContext *context, const char *pluginPath, std::string &error
         api.BindOwner(manager,load.ModuleName,epoch+1,&owner) == CKAS_OK ||
         api.BindOwner(manager,load.ModuleName,epoch,&owner) != CKAS_OK || !owner ||
         api.BindOwner(manager,load.ModuleName,epoch,&other) == CKAS_OK || other ||
+        api.Gate(manager,owner,73,TRUE) != CKAS_OK ||
         start() != asEXECUTION_FINISHED ||
-        start() != asEXECUTION_EXCEPTION ||
-        api.Gate(manager,owner,73,TRUE) != CKAS_OK || !sharedQuota() ||
+        start() != asEXECUTION_EXCEPTION || !sharedQuota() ||
         api.OwnerStatus(manager,owner,&fault,&slow) != CKAS_OK || fault || slow ||
         (managed.Outstanding = managed.PerOwner = 4, api.ConfigureManaged(manager,&managed)) != CKAS_OK ||
         start("Observe") != asEXECUTION_FINISHED ||
