@@ -392508,7 +392508,7 @@
         "app_class"
       ],
       "kind": "value",
-      "size": 40,
+      "size": 80,
       "configGroup": "",
       "accessMask": 1,
       "baseType": "",
