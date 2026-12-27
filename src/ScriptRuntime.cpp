@@ -1236,6 +1236,10 @@ bool ScriptRuntime::LoadDiscovered(const ScriptRuntimeLoadPlan &plan, bool recon
 }
 
 bool ScriptRuntime::ReplaceWithFailedModule(const ScriptRuntimeManifest &metadata, const std::string &error) {
+    // A failed candidate must not retire the active generation or its consumers.
+    if (const Module *existing = FindModule(metadata.Id); existing && existing->Loaded) {
+        return false;
+    }
     std::unique_ptr<Module> failed = std::make_unique<Module>();
     failed->Meta = metadata;
     failed->MessageTarget = ScriptMessageBus::RuntimeTarget(metadata.Id);

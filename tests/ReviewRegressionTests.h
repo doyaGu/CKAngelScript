@@ -237,10 +237,14 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
     )AS")) return false;
     auto *controller = engine->GetModule("RegressionController");
     if (!execute(controller, "Set", nullptr, global(runtime("reg.a"), "stored"))) return false;
+    const std::string previousModule = runtime("reg.pass")->GetName();
+    fixture.Write("reg.pass", "int incomplete = ;");
     int result = -1;
-    if (!require(execute(controller, "Reload", &result) && result == 1 &&
+    if (!require(execute(controller, "Reload", &result) && result == 0 && runtime("reg.pass") &&
+                 previousModule == runtime("reg.pass")->GetName() &&
                  execute(controller, "Snapshot", &result) && result == 1,
-                 "Reload invalidated a copied context.")) return false;
+                 "Failed ReloadAll retired a live generation or invalidated a copied context.")) return false;
+    fixture.Write("reg.pass", worker);
     api.UnloadModule(manager, "RegressionController", nullptr);
     return error.empty();
 }
