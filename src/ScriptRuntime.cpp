@@ -707,12 +707,15 @@ void ScriptRuntime::PostLoad() {
 
 void ScriptRuntime::OnReset() {
     for (std::unique_ptr<Module> &module : m_Modules) {
-        if (!module || !UsesRuntimeLifecycle(module->Meta) || !module->Loaded || module->Failed) {
+        if (!module || !UsesRuntimeLifecycle(module->Meta) || !module->Loaded) {
             continue;
         }
         CancelOwnedAsyncWork(*module,
                              "Async work was cancelled because its Runtime Entry is resetting.");
         CancelActiveInvocation(*module);
+        if (module->Failed) {
+            continue;
+        }
         module->InitialLifecycle.RequestReset();
         ScriptContext ctx = MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
                                                                              module->ContextMetadata,

@@ -209,6 +209,13 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
             }
         }
     )AS");
+    fixture.Write("reg.fail", R"AS(
+        int seen;
+        void Work() { seen = 2; Await(Async::Delay(4)); seen = 3; }
+        void Update(const ScriptContext &in ctx) {
+            if (seen == 0) { seen = 1; Async::Spawn(AsyncVoidFunc(Work)); throw("fault"); }
+        }
+    )AS");
     auto runtime = [&](const char *id) -> asIScriptModule * {
         const std::string prefix = std::string("__CKASRuntime_") + id + "_";
         for (asUINT i = 0; i < engine->GetModuleCount(); ++i) {
@@ -221,9 +228,13 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
         auto *value = static_cast<int *>(global(runtime(id), "seen"));
         return value ? *value : -100;
     };
-    if (!require(tick() && tick() && seen("reg.a") == 3 && seen("reg.b") == 1,
-                 "Cancelled request accepted a late reply.")) return false;
+    if (!require(tick() && tick() && seen("reg.a") == 3 && seen("reg.b") == 1 && seen("reg.fail") == 2,
+                 "Runtime request or failed-owner setup failed.")) return false;
+    host->OnCKReset();
+    host->OnCKPostReset();
     for (int i = 0; i < 8; ++i) tick();
+    if (!require(seen("reg.fail") == 2 && seen("reg.pass") == 2,
+                 "Reset left failed-owner async work alive.")) return false;
     engine->GarbageCollect(asGC_FULL_CYCLE);
     auto *payloadSlot = static_cast<void **>(global(runtime("reg.payload"), "probe"));
     int payloadRefs = 0;
