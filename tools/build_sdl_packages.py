@@ -44,6 +44,14 @@ if target == "windows-arm64":
     with zipfile.ZipFile("as.zip") as z:
         z.extractall()
     src = Path("sdk/angelscript/source")
+    # MSVC puts the this-adjustment after a pointer, including on ARM64.
+    # AngelScript 2.39.0 selects the 32-bit offsets unless _M_X64 is set.
+    config = src / "as_config.h"
+    condition = "#ifdef _M_X64\n\t\t#define MULTI_BASE_OFFSET"
+    text = config.read_text()
+    if text.count(condition) != 1:
+        raise RuntimeError("unexpected MSVC member pointer layout definition")
+    config.write_text(text.replace(condition, "#if defined(_M_X64) || defined(_M_ARM64)\n\t\t#define MULTI_BASE_OFFSET"))
     run("armasm64", "-o", src / "windows.obj", src / "as_callfunc_arm64_msvc.asm")
     project = src.parent / "projects/cmake/CMakeLists.txt"
     project.write_text(project.read_text().replace("if(MSVC AND CMAKE_CL_64)", """
