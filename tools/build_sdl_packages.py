@@ -25,10 +25,15 @@ with zipfile.ZipFile(archive) as z:
 
 opts = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
         "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"]
-dc_opts = opts
 if target == "windows-arm64":
-    # DynCall selects its Windows assembler via CMAKE_GENERATOR_PLATFORM.
-    dc_opts = ["-G", "Visual Studio 17 2022", "-A", "ARM64", *opts[2:]]
+    # Ninja leaves CMAKE_GENERATOR_PLATFORM empty. Feed the two upstream
+    # MSVC assembly objects directly to the respective static libraries.
+    for lib, stem in [("dyncall", "dyncall_call"), ("dyncallback", "dyncall_callback")]:
+        folder = Path("dep/dyncall-1.4") / lib
+        obj = folder / "windows.obj"
+        run("armasm64", "-o", obj, folder / (stem + "_arm64_masm.asm"))
+        project = folder / "CMakeLists.txt"
+        project.write_text(project.read_text().replace("if(MSVC)", 'if(TRUE)\n  set(ASM_SRC windows.obj)\nelseif(MSVC)', 1))
     # The upstream 2.39.0 CMake project only wires up GNU and Apple ARM64
     # assemblers. Select the shipped Windows implementation for MSVC.
     run("curl", "-fLsS", "--retry", "3", "-o", "as.zip",
@@ -44,7 +49,7 @@ if target == "windows-arm64":
 set(ARCHFLAGS windows)
 list(APPEND ANGELSCRIPT_SOURCE ../../source/as_callfunc_arm64.cpp ../../source/windows.obj)
 if(FALSE)"""))
-run("cmake", "-S", "dep/dyncall-1.4", "-B", "dc", *dc_opts, f"-DCMAKE_INSTALL_PREFIX={prefix}")
+run("cmake", "-S", "dep/dyncall-1.4", "-B", "dc", *opts, f"-DCMAKE_INSTALL_PREFIX={prefix}")
 run("cmake", "--build", "dc", "--config", "Release", "--target", "install", "-j", "3")
 Path("engine/CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.25)
 project(ReleaseTests LANGUAGES C CXX)
