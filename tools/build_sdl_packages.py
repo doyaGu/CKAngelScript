@@ -52,6 +52,19 @@ if target == "windows-arm64":
     if text.count(condition) != 1:
         raise RuntimeError("unexpected MSVC member pointer layout definition")
     config.write_text(text.replace(condition, "#if defined(_M_X64) || defined(_M_ARM64)\n\t\t#define MULTI_BASE_OFFSET"))
+    # Windows ARM64 uses x8 for large plain aggregates, but C++ indirect
+    # results take an argument slot (x0, or x1 after this). Insert it before
+    # explicit arguments, including the object in CDECL_OBJFIRST wrappers.
+    native = src / "as_callfunc_arm64.cpp"
+    text = native.read_text()
+    first = "if( callConv == ICC_CDECL_OBJFIRST || callConv == ICC_CDECL_OBJFIRST_RETURNINMEM )"
+    if text.count(first) != 1:
+        raise RuntimeError("unexpected Windows ARM64 argument setup")
+    native.write_text(text.replace(first, """if( sysFunc->hostReturnInMemory &&
+        (numGPRegArgs != 0 || (retTypeInfo->flags & COMPLEX_RETURN_MASK)) )
+        gpRegArgs[numGPRegArgs++] = (asQWORD)retPointer;
+
+    """ + first))
     # The 2.39.0 float and double wrappers must pop their saved frame
     # after the nested call. GetHFAReturnDouble receives the size in x2.
     asm = src / "as_callfunc_arm64_msvc.asm"
