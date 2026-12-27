@@ -37,8 +37,8 @@ extracted SDK. It links the public imports and runs the API 9 and API 8 engine
 consumers. The API 8 fixture uses the original header and test source with
 only its version check widened. Download the archive matching the engine, operating system and architecture:
 `CKAngelScript-<version>-<runtime>-<os>-<arch>.zip`. Use the library and
-headers from the same archive. For the additional SDL targets of 0.7.0 and
-0.7.1, see the manual SDL release packages workflow.
+headers from the same archive. Use the manual SDL release packages workflow to build
+and test the additional SDL targets from the selected revision.
 
 ## Documentation Map
 

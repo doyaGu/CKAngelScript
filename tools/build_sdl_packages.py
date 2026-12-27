@@ -1,7 +1,8 @@
-"""Build immutable CKAS tags with one modular SDL engine in the release job."""
+"""Build the selected CKAS revision with one modular SDL engine in the release job."""
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -59,8 +60,9 @@ add_subdirectory(VxMath)
 add_subdirectory(CK2)
 add_subdirectory("${PLUGIN}" plugin)
 """)
-for version in ["0.7.0", "0.7.1"]:
-    plugin = Path("v" + version).resolve()
+def build_package():
+    plugin = Path("plugin").resolve()
+    version = re.search(r"project\(CKAngelScript VERSION ([0-9.]+)\)", (plugin / "CMakeLists.txt").read_text())[1]
     sdk = Path("sdk").resolve() if target == "windows-arm64" else plugin / "deps/angelscript"
     build = Path("build-" + version)
     run("cmake", "-S", "engine", "-B", build, *opts, f"-DPLUGIN={plugin.as_posix()}",
@@ -91,3 +93,7 @@ for version in ["0.7.0", "0.7.1"]:
     tests.write_text(text.replace(binary.resolve().as_posix(), installed.resolve().as_posix()))
     run("ctest", "--test-dir", build, "-R", "^CKAngelScript[.]", "--no-tests=error", "--output-on-failure")
     print(filename, hashlib.sha256((out / filename).read_bytes()).hexdigest())
+
+
+
+build_package()
