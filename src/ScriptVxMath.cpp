@@ -1176,8 +1176,8 @@ static void RegisterVxMathGlobalFunctions(asIScriptEngine *engine) {
     // Interpolation functions
     r = engine->RegisterGlobalFunction("void InterpolateFloatArray(NativePointer res, NativePointer array1, NativePointer array2, float factor, int count)", asFUNCTIONPR([](NativePointer res, NativePointer array1, NativePointer array2, float factor, int count) { if (count > 0) { InterpolateFloatArray(res.Get(), array1.Get(), array2.Get(), factor, count); } }, (NativePointer, NativePointer, NativePointer, float, int), void), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void InterpolateVectorArray(NativePointer res, NativePointer array1, NativePointer array2, float factor, int count, uint strideRes, uint strideIn)", asFUNCTIONPR([](NativePointer res, NativePointer array1, NativePointer array2, float factor, int count, unsigned int strideRes, unsigned int strideIn) { if (count > 0) { InterpolateVectorArray(res.Get(), array1.Get(), array2.Get(), factor, count, strideRes, strideIn); } }, (NativePointer, NativePointer, NativePointer, float, int, unsigned int, unsigned int), void), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool InterpolateFloatArray(NativeBuffer@ res, NativeBuffer@ array1, NativeBuffer@ array2, float factor, int count)", asFUNCTION(InterpolateFloatArrayBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool InterpolateVectorArray(NativeBuffer@ res, NativeBuffer@ array1, NativeBuffer@ array2, float factor, int count, uint strideRes, uint strideIn)", asFUNCTION(InterpolateVectorArrayBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool InterpolateFloatArray(NativeBuffer@+ res, NativeBuffer@+ array1, NativeBuffer@+ array2, float factor, int count)", asFUNCTION(InterpolateFloatArrayBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool InterpolateVectorArray(NativeBuffer@+ res, NativeBuffer@+ array1, NativeBuffer@+ array2, float factor, int count, uint strideRes, uint strideIn)", asFUNCTION(InterpolateVectorArrayBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
 
     // Box and transformation functions
     r = engine->RegisterGlobalFunction("bool VxTransformBox2D(const VxMatrix &in, const VxBbox &in, VxRect &out, VxRect &out, VXCLIP_FLAGS &out, VXCLIP_FLAGS &out)", asFUNCTION(VxTransformBox2DBool), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
@@ -1187,16 +1187,16 @@ static void RegisterVxMathGlobalFunctions(asIScriptEngine *engine) {
     r = engine->RegisterGlobalFunction("bool VxFillStructure(int count, NativePointer dst, uint stride, uint sizeSrc, NativePointer src)", asFUNCTIONPR([](int count, NativePointer dst, unsigned int stride, unsigned int sizeSrc, NativePointer src) -> bool { return VxFillStructure(count, dst.Get(), stride, sizeSrc, src.Get()); }, (int, NativePointer, unsigned int, unsigned int, NativePointer), bool), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("bool VxCopyStructure(int count, NativePointer dst, uint outStride, uint sizeSrc, NativePointer src, uint inStride)", asFUNCTIONPR([](int count, NativePointer dst, unsigned int outStride, unsigned int sizeSrc, NativePointer src, unsigned int inStride) -> bool { return VxCopyStructure(count, dst.Get(), outStride, sizeSrc, src.Get(), inStride); }, (int, NativePointer, unsigned int, unsigned int, NativePointer, unsigned int), bool), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("bool VxIndexedCopy(const VxStridedData &in dst, const VxStridedData &in src, uint sizeSrc, NativePointer indices, int indexCount)", asFUNCTIONPR([](const VxStridedData &dst, const VxStridedData &src, unsigned int sizeSrc, NativePointer indices, int indexCount) -> bool { return VxIndexedCopy(dst, src, sizeSrc, reinterpret_cast<int *>(indices.Get()), indexCount); }, (const VxStridedData &, const VxStridedData &, unsigned int, NativePointer, int), bool), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool VxFillStructure(int count, NativeBuffer@ dst, uint stride, uint sizeSrc, NativeBuffer@ src)", asFUNCTION(VxFillStructureBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool VxCopyStructure(int count, NativeBuffer@ dst, uint outStride, uint sizeSrc, NativeBuffer@ src, uint inStride)", asFUNCTION(VxCopyStructureBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool VxIndexedCopy(NativeBuffer@ dst, uint dstStride, NativeBuffer@ src, uint srcStride, uint sizeSrc, NativeBuffer@ indices, int indexCount)", asFUNCTION(VxIndexedCopyBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool VxFillStructure(int count, NativeBuffer@+ dst, uint stride, uint sizeSrc, NativeBuffer@+ src)", asFUNCTION(VxFillStructureBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool VxCopyStructure(int count, NativeBuffer@+ dst, uint outStride, uint sizeSrc, NativeBuffer@+ src, uint inStride)", asFUNCTION(VxCopyStructureBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool VxIndexedCopy(NativeBuffer@+ dst, uint dstStride, NativeBuffer@+ src, uint srcStride, uint sizeSrc, NativeBuffer@+ indices, int indexCount)", asFUNCTION(VxIndexedCopyBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
 
     // Graphic utilities (Blitting)
     r = engine->RegisterGlobalFunction("void VxDoBlit(const VxImageDescEx &in src, const VxImageDescEx &in dst)", asFUNCTION(VxDoBlit), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void VxDoBlitUpsideDown(const VxImageDescEx &in src, const VxImageDescEx &in dst)", asFUNCTION(VxDoBlitUpsideDown), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void VxDoAlphaBlit(const VxImageDescEx &in dst, uint8 alphaValue)", asFUNCTIONPR(VxDoAlphaBlit, (const VxImageDescEx &, XBYTE), void), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void VxDoAlphaBlit(const VxImageDescEx &in dst, NativePointer alphaValue)", asFUNCTIONPR([](const VxImageDescEx &dst, NativePointer alphaValue) { VxDoAlphaBlit(dst, reinterpret_cast<XBYTE *>(alphaValue.Get())); }, (const VxImageDescEx &, NativePointer), void), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool VxDoAlphaBlit(const VxImageDescEx &in dst, NativeBuffer@ alphaValues)", asFUNCTION(VxDoAlphaBlitBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool VxDoAlphaBlit(const VxImageDescEx &in dst, NativeBuffer@+ alphaValues)", asFUNCTION(VxDoAlphaBlitBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
 
     // Inline functions
     r = engine->RegisterGlobalFunction("uint GetBitCount(uint mask)", asFUNCTION(GetBitCount), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
@@ -1206,7 +1206,7 @@ static void RegisterVxMathGlobalFunctions(asIScriptEngine *engine) {
 
     // Graphic utilities (MipMaps and Resizing)
     r = engine->RegisterGlobalFunction("void VxGenerateMipMap(const VxImageDescEx &in src, NativePointer dst)", asFUNCTIONPR([](const VxImageDescEx &src, NativePointer dst) { VxGenerateMipMap(src, reinterpret_cast<XBYTE *>(dst.Get())); }, (const VxImageDescEx &, NativePointer), void), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool VxGenerateMipMap(const VxImageDescEx &in src, NativeBuffer@ dst)", asFUNCTION(VxGenerateMipMapBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool VxGenerateMipMap(const VxImageDescEx &in src, NativeBuffer@+ dst)", asFUNCTION(VxGenerateMipMapBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void VxResizeImage32(const VxImageDescEx &in src, const VxImageDescEx &in dst)", asFUNCTION(VxResizeImage32), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
 
     // Conversion to normal/bump map
@@ -1234,7 +1234,7 @@ static void RegisterVxMathGlobalFunctions(asIScriptEngine *engine) {
 
     // Best-fit bounding box computation
     r = engine->RegisterGlobalFunction("bool VxComputeBestFitBBox(NativePointer points, uint stride, int count, VxMatrix &out bBoxMatrix, float additionalBorder)", asFUNCTIONPR([](NativePointer points, unsigned int stride, int count, VxMatrix &bBoxMatrix, float additionalBorder) -> bool { return VxComputeBestFitBBox(reinterpret_cast<XBYTE *>(points.Get()), stride, count, bBoxMatrix, additionalBorder); }, (NativePointer, unsigned int, int, VxMatrix &, float), bool), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool VxComputeBestFitBBox(NativeBuffer@ points, uint stride, int count, VxMatrix &out bBoxMatrix, float additionalBorder)", asFUNCTION(VxComputeBestFitBBoxBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool VxComputeBestFitBBox(NativeBuffer@+ points, uint stride, int count, VxMatrix &out bBoxMatrix, float additionalBorder)", asFUNCTION(VxComputeBestFitBBoxBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterGlobalFunction("int CKRST_DP_WEIGHT(int x)", asFUNCTIONPR([](int x) -> int { return CKRST_DP_WEIGHT(x); }, (int), int), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("int CKRST_DP_IWEIGHT(int x)", asFUNCTIONPR([](int x) -> int { return CKRST_DP_IWEIGHT(x); }, (int), int), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
@@ -1908,7 +1908,7 @@ static void RegisterVxWindowFunctions(asIScriptEngine *engine) {
 
     // Keyboard and cursor functions
     r = engine->RegisterGlobalFunction("int8 VxScanCodeToAscii(uint scancode, NativePointer keyState)", asFUNCTION(VxScanCodeToAsciiWrapper), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("int8 VxScanCodeToAscii(uint scancode, NativeBuffer@ keyState)", asFUNCTION(VxScanCodeToAsciiBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("int8 VxScanCodeToAscii(uint scancode, NativeBuffer@+ keyState)", asFUNCTION(VxScanCodeToAsciiBuffer), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("int VxScanCodeToName(uint scancode, string &out name)", asFUNCTION(VxScanCodeToNameWrapper), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("int VxShowCursor(bool show)", asFUNCTION(VxShowCursor), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("bool VxSetCursor(VXCURSOR_POINTER cursorID)", asFUNCTION(VxSetCursor), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
@@ -2345,14 +2345,14 @@ static void RegisterVxBbox(asIScriptEngine *engine) {
     r = engine->RegisterObjectMethod("VxBbox", "int Classify(const VxBbox &in box, const VxVector &in point) const", asMETHODPR(VxBbox, Classify, (const VxBbox &, const VxVector &) const, int), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxBbox", "void ClassifyVertices(int count, NativePointer vertices, uint stride, NativePointer flags) const", asFUNCTION(VxBboxClassifyVertices), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxBbox", "void ClassifyVerticesOneAxis(int count, NativePointer vertices, uint stride, int axis, NativePointer flags) const", asFUNCTION(VxBboxClassifyVerticesOneAxis), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("VxBbox", "bool ClassifyVertices(int count, NativeBuffer@ vertices, uint stride, NativeBuffer@ flags) const", asFUNCTION(VxBboxClassifyVerticesBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("VxBbox", "bool ClassifyVerticesOneAxis(int count, NativeBuffer@ vertices, uint stride, int axis, NativeBuffer@ flags) const", asFUNCTION(VxBboxClassifyVerticesOneAxisBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("VxBbox", "bool ClassifyVertices(int count, NativeBuffer@+ vertices, uint stride, NativeBuffer@+ flags) const", asFUNCTION(VxBboxClassifyVerticesBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("VxBbox", "bool ClassifyVerticesOneAxis(int count, NativeBuffer@+ vertices, uint stride, int axis, NativeBuffer@+ flags) const", asFUNCTION(VxBboxClassifyVerticesOneAxisBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxBbox", "void Intersect(const VxBbox &in box)", asMETHODPR(VxBbox, Intersect, (const VxBbox &), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxBbox", "bool VectorIn(const VxVector &in v) const", asMETHODPR(VxBbox, VectorIn, (const VxVector &) const, XBOOL), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxBbox", "bool IsBoxInside(const VxBbox &in box) const", asMETHODPR(VxBbox, IsBoxInside, (const VxBbox &) const, XBOOL), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("VxBbox", "void TransformTo(NativePointer pts, const VxMatrix &in mat) const", asFUNCTION(VxBboxTransformTo), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("VxBbox", "bool TransformTo(NativeBuffer@ pts, const VxMatrix &in mat) const", asFUNCTION(VxBboxTransformToBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("VxBbox", "bool TransformTo(NativeBuffer@+ pts, const VxMatrix &in mat) const", asFUNCTION(VxBboxTransformToBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxBbox", "void TransformFrom(const VxBbox &in box, const VxMatrix &in mat)", asMETHODPR(VxBbox, TransformFrom, (const VxBbox &, const VxMatrix &), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
 }
 
@@ -3339,7 +3339,7 @@ static void RegisterVxFrustum(asIScriptEngine *engine) {
     r = engine->RegisterObjectMethod("VxFrustum", "bool IsInside(const VxVector &in point) const", asFUNCTION(VxFrustumIsInside), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxFrustum", "void Transform(const VxMatrix &in mat)", asMETHODPR(VxFrustum, Transform, (const VxMatrix &), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxFrustum", "void ComputeVertices(NativePointer vertices) const", asFUNCTION(VxFrustumComputeVertices), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("VxFrustum", "bool ComputeVertices(NativeBuffer@ vertices) const", asFUNCTION(VxFrustumComputeVerticesBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("VxFrustum", "bool ComputeVertices(NativeBuffer@+ vertices) const", asFUNCTION(VxFrustumComputeVerticesBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxFrustum", "void Update()", asMETHOD(VxFrustum, Update), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
 }
 
@@ -3519,12 +3519,12 @@ static void RegisterVxImageDescEx(asIScriptEngine *engine) {
     r = engine->RegisterObjectMethod("VxImageDescEx", "NativePointer get_ColorMap() const", asFUNCTIONPR([](const VxImageDescEx *self) { return NativePointer(self->ColorMap); }, (const VxImageDescEx *), NativePointer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxImageDescEx", "void set_ColorMap(NativePointer ptr)", asFUNCTIONPR([](VxImageDescEx *self, NativePointer ptr) { self->ColorMap = reinterpret_cast<XBYTE *>(ptr.Get()); }, (VxImageDescEx *, NativePointer), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxImageDescEx", "NativeBuffer@ GetColorMapBuffer() const", asFUNCTION(VxImageDescExGetColorMapBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("VxImageDescEx", "bool SetColorMapBuffer(NativeBuffer@ buffer)", asFUNCTION(VxImageDescExSetColorMapBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("VxImageDescEx", "bool SetColorMapBuffer(NativeBuffer@+ buffer)", asFUNCTION(VxImageDescExSetColorMapBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("VxImageDescEx", "NativePointer get_Image() const", asFUNCTIONPR([](const VxImageDescEx *self) { return NativePointer(self->Image); }, (const VxImageDescEx *), NativePointer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxImageDescEx", "void set_Image(NativePointer ptr)", asFUNCTIONPR([](VxImageDescEx *self, NativePointer ptr) { self->Image = reinterpret_cast<XBYTE *>(ptr.Get()); }, (VxImageDescEx *, NativePointer), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("VxImageDescEx", "NativeBuffer@ GetImageBuffer() const", asFUNCTION(VxImageDescExGetImageBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("VxImageDescEx", "bool SetImageBuffer(NativeBuffer@ buffer)", asFUNCTION(VxImageDescExSetImageBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("VxImageDescEx", "bool SetImageBuffer(NativeBuffer@+ buffer)", asFUNCTION(VxImageDescExSetImageBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 }
 
 void RegisterVxMath(asIScriptEngine *engine) {

@@ -982,13 +982,13 @@ void RegisterScriptSceneCore(asIScriptEngine *engine) {
     r = engine->RegisterGlobalFunction("MaterialRef@ CreateMaterial(CKContext@ ctx, const string &in name = \"\", bool dynamic = true)", asFUNCTION(CreateMaterialCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("TextureRef@ CreateTexture(CKContext@ ctx, const string &in name = \"\", bool dynamic = true)", asFUNCTION(CreateTextureCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("MeshRef@ CreateMesh(CKContext@ ctx, const string &in name = \"\", bool dynamic = true)", asFUNCTION(CreateMeshCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool AddToCurrentScene(CKContext@ ctx, ObjectRef@ obj, bool dependencies = true)", asFUNCTION(AddToCurrentSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool RemoveFromCurrentScene(CKContext@ ctx, ObjectRef@ obj, bool dependencies = true)", asFUNCTION(RemoveFromCurrentSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool IsInCurrentScene(CKContext@ ctx, ObjectRef@ obj)", asFUNCTION(IsInCurrentSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool IsInScene(CKContext@ ctx, SceneRef@ scene, ObjectRef@ obj)", asFUNCTION(IsInSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool AddToScene(CKContext@ ctx, SceneRef@ scene, ObjectRef@ obj, bool dependencies = true)", asFUNCTION(AddToSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool RemoveFromScene(CKContext@ ctx, SceneRef@ scene, ObjectRef@ obj, bool dependencies = true)", asFUNCTION(RemoveFromSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool Destroy(CKContext@ ctx, ObjectRef@ obj, bool allowPersistent = false, CKDWORD flags = 0)", asFUNCTION(DestroyCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool AddToCurrentScene(CKContext@ ctx, ObjectRef@+ obj, bool dependencies = true)", asFUNCTION(AddToCurrentSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool RemoveFromCurrentScene(CKContext@ ctx, ObjectRef@+ obj, bool dependencies = true)", asFUNCTION(RemoveFromCurrentSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool IsInCurrentScene(CKContext@ ctx, ObjectRef@+ obj)", asFUNCTION(IsInCurrentSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool IsInScene(CKContext@ ctx, SceneRef@+ scene, ObjectRef@+ obj)", asFUNCTION(IsInSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool AddToScene(CKContext@ ctx, SceneRef@+ scene, ObjectRef@+ obj, bool dependencies = true)", asFUNCTION(AddToSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool RemoveFromScene(CKContext@ ctx, SceneRef@+ scene, ObjectRef@+ obj, bool dependencies = true)", asFUNCTION(RemoveFromSceneCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool Destroy(CKContext@ ctx, ObjectRef@+ obj, bool allowPersistent = false, CKDWORD flags = 0)", asFUNCTION(DestroyCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("bool Select(CKContext@ ctx, array<ObjectRef@>@ objects, bool clearSelection = true)", asFUNCTION(SelectCtx), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
 
     r = engine->SetDefaultNamespace(previous.c_str()); CKAS_CHECK_REGISTER(r);
@@ -1033,13 +1033,13 @@ void RegisterScriptSceneRuntime(asIScriptEngine *engine) {
     r = engine->RegisterGlobalFunction("MaterialRef@ CreateMaterial(const ScriptContext &in ctx, const string &in name = \"\", bool dynamic = true)", asFUNCTION(CreateMaterialScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("TextureRef@ CreateTexture(const ScriptContext &in ctx, const string &in name = \"\", bool dynamic = true)", asFUNCTION(CreateTextureScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("MeshRef@ CreateMesh(const ScriptContext &in ctx, const string &in name = \"\", bool dynamic = true)", asFUNCTION(CreateMeshScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool AddToCurrentScene(const ScriptContext &in ctx, ObjectRef@ obj, bool dependencies = true)", asFUNCTION(AddToCurrentSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool RemoveFromCurrentScene(const ScriptContext &in ctx, ObjectRef@ obj, bool dependencies = true)", asFUNCTION(RemoveFromCurrentSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool IsInCurrentScene(const ScriptContext &in ctx, ObjectRef@ obj)", asFUNCTION(IsInCurrentSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool IsInScene(const ScriptContext &in ctx, SceneRef@ scene, ObjectRef@ obj)", asFUNCTION(IsInSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool AddToScene(const ScriptContext &in ctx, SceneRef@ scene, ObjectRef@ obj, bool dependencies = true)", asFUNCTION(AddToSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool RemoveFromScene(const ScriptContext &in ctx, SceneRef@ scene, ObjectRef@ obj, bool dependencies = true)", asFUNCTION(RemoveFromSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("bool Destroy(const ScriptContext &in ctx, ObjectRef@ obj, bool allowPersistent = false, CKDWORD flags = 0)", asFUNCTION(DestroyScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool AddToCurrentScene(const ScriptContext &in ctx, ObjectRef@+ obj, bool dependencies = true)", asFUNCTION(AddToCurrentSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool RemoveFromCurrentScene(const ScriptContext &in ctx, ObjectRef@+ obj, bool dependencies = true)", asFUNCTION(RemoveFromCurrentSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool IsInCurrentScene(const ScriptContext &in ctx, ObjectRef@+ obj)", asFUNCTION(IsInCurrentSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool IsInScene(const ScriptContext &in ctx, SceneRef@+ scene, ObjectRef@+ obj)", asFUNCTION(IsInSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool AddToScene(const ScriptContext &in ctx, SceneRef@+ scene, ObjectRef@+ obj, bool dependencies = true)", asFUNCTION(AddToSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool RemoveFromScene(const ScriptContext &in ctx, SceneRef@+ scene, ObjectRef@+ obj, bool dependencies = true)", asFUNCTION(RemoveFromSceneScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("bool Destroy(const ScriptContext &in ctx, ObjectRef@+ obj, bool allowPersistent = false, CKDWORD flags = 0)", asFUNCTION(DestroyScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("bool Select(const ScriptContext &in ctx, array<ObjectRef@>@ objects, bool clearSelection = true)", asFUNCTION(SelectScript), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
 
     r = engine->SetDefaultNamespace(previous.c_str()); CKAS_CHECK_REGISTER(r);

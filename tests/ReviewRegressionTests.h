@@ -86,5 +86,51 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
     api.UnloadModule(manager, "RegressionInit", nullptr);
     api.UnloadModule(manager, "RegressionBytecode", nullptr);
 
+    if (!load("RegressionBindings", R"AS(
+        array<int>@ probe = array<int>();
+        ObjectRef@ object;
+        void Payload() { dictionary data; data.set("probe", @probe); BehaviorFrame@ frame; Message::Publish(frame,"unused",data); }
+        void Init() { @object = Scene::Find(GetCKContext(0), "__CKAS_EngineIntegrationLevel", CKCID_LEVEL); }
+        void Query() { Scene::IsInCurrentScene(GetCKContext(0), object); }
+        int Buffer() {
+            NativeBuffer@ data = NativeBuffer(16);
+            weakref<NativeBuffer> observed(data);
+            InterpolateFloatArray(data, data, data, 0.5f, 1);
+            @data = null;
+            return observed.get() is null ? 1 : 0;
+        }
+        int Descriptor() {
+            NativeBuffer@ data = NativeBuffer(16);
+            weakref<NativeBuffer> observed(data);
+            {
+                VxImageDescEx desc;
+                desc.Width = 1; desc.Height = 1; desc.BitsPerPixel = 32; desc.BytesPerLine = 4;
+                desc.SetImageBuffer(data);
+            }
+            @data = null;
+            return observed.get() is null ? 1 : 0;
+        }
+    )AS")) return false;
+    auto *bindings = engine->GetModule("RegressionBindings");
+    if (!execute(bindings, "Init")) return false;
+    auto *object = *static_cast<ObjectRef **>(global(bindings, "object"));
+    const int objectRefs = object ? object->GetRefCount() : 0;
+    engine->GarbageCollect(asGC_FULL_CYCLE);
+    auto *probe = *static_cast<void **>(global(bindings, "probe"));
+    int arrayRefs = 0;
+    api.ArrayRefs(probe, &arrayRefs);
+    for (int i = 0; i < 3; ++i) {
+        int expired = 0, refs = 0;
+        if (!require(execute(bindings, "Payload") && execute(bindings, "Query") &&
+                     execute(bindings, "Buffer", &expired) && expired == 1 &&
+                     execute(bindings, "Descriptor", &expired) && expired == 1,
+                     "Borrowed NativeBuffer was retained.")) return false;
+        engine->GarbageCollect(asGC_FULL_CYCLE);
+        api.ArrayRefs(probe, &refs);
+        if (!require(refs == arrayRefs && object && object->GetRefCount() == objectRefs,
+                     "Message payload or Scene query leaked an input reference.")) return false;
+    }
+    api.UnloadModule(manager, "RegressionBindings", nullptr);
+
     return error.empty();
 }

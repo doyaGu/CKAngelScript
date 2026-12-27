@@ -63,6 +63,15 @@ Useful buffer methods:
 
 `NativeBuffer(uintptr_t, size_t)` and `NativeBuffer(NativePointer, size_t)` wrap existing memory. Those buffers do not own the memory; the original owner must keep it alive.
 
+SDK buffer arguments are borrowed. Passing a buffer does not transfer ownership.
+`CKLayer.SetSquareArray(NativeBuffer@)` copies into the layer's existing storage;
+`SetSlotImage` copies pixels into the bitmap. Neither consumes the input buffer.
+`VxImageDescEx.SetImageBuffer` and `SetColorMapBuffer` store a view: keep the buffer
+alive while the descriptor (including copies) uses it, and clear or replace its
+pointer before releasing the buffer. Keep input memory alive for any reader that
+continues consuming it after `ReadMemory` returns. Size checks do not extend the
+backing allocation's lifetime.
+
 ## Prefer Sized and Typed SDK Overloads
 
 When a CK SDK method has both `NativePointer` and `NativeBuffer`/array overloads, use the sized or typed overload. The compatibility `NativePointer` form cannot verify the allocation length.

@@ -1,6 +1,7 @@
 #include "ScriptCKObjects.h"
 
 #include <limits.h>
+#include <cstring>
 #include <stdint.h>
 #include <string>
 #include <type_traits>
@@ -127,7 +128,14 @@ bool SetCKLayerSquareArrayBuffer(CKLayer *layer, NativeBuffer *buffer) {
         SetCKLayerException("CKLayer.SetSquareArray requires a NativeBuffer large enough for the owning grid.");
         return false;
     }
-    layer->SetSquareArray(reinterpret_cast<CKSquare *>(buffer->Data()));
+    // CKLayer owns and deletes its square array. A NativeBuffer is borrowed,
+    // so copy into the existing allocation instead of transferring its pointer.
+    CKSquare *squares = layer->GetSquareArray();
+    if (required > 0 && !squares) {
+        SetCKLayerException("CKLayer.SetSquareArray requires allocated layer storage.");
+        return false;
+    }
+    if (required > 0) std::memmove(squares, buffer->Data(), required);
     return true;
 }
 
@@ -1229,7 +1237,7 @@ void RegisterCKRenderContext(asIScriptEngine *engine) {
     r = engine->RegisterObjectMethod("CKRenderContext", "float GetFogDensity()", asMETHODPR(CKRenderContext, GetFogDensity, (), float), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("CKRenderContext", "bool DrawPrimitive(VXPRIMITIVETYPE pType, NativePointer indices, int indexCount, VxDrawPrimitiveData &in data)", asFUNCTIONPR([](CKRenderContext *self, VXPRIMITIVETYPE pType, NativePointer indices, int indexCount, VxDrawPrimitiveData *data) -> bool { return self->DrawPrimitive(pType, reinterpret_cast<CKWORD *>(indices.Get()), indexCount, data); }, (CKRenderContext *, VXPRIMITIVETYPE, NativePointer, int, VxDrawPrimitiveData *), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("CKRenderContext", "bool DrawPrimitive(VXPRIMITIVETYPE pType, NativeBuffer@ indices, int indexCount, VxDrawPrimitiveData &in data)", asFUNCTION(CKRenderContextDrawPrimitiveBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("CKRenderContext", "bool DrawPrimitive(VXPRIMITIVETYPE pType, NativeBuffer@+ indices, int indexCount, VxDrawPrimitiveData &in data)", asFUNCTION(CKRenderContextDrawPrimitiveBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("CKRenderContext", "void SetWorldTransformationMatrix(const VxMatrix &in mat)", asMETHODPR(CKRenderContext, SetWorldTransformationMatrix, (const VxMatrix &), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKRenderContext", "void SetProjectionTransformationMatrix(const VxMatrix &in mat)", asMETHODPR(CKRenderContext, SetProjectionTransformationMatrix, (const VxMatrix &), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
@@ -1379,17 +1387,17 @@ void RegisterCKLayer(asIScriptEngine *engine) {
 
     r = engine->RegisterObjectMethod("CKLayer", "void SetValue(int x, int y, NativePointer val)", asFUNCTIONPR([](CKLayer *layer, int x, int y, NativePointer val) { layer->SetValue(x, y, val.Get()); }, (CKLayer *, int, int, NativePointer), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKLayer", "void GetValue(int x, int y, NativePointer val)", asFUNCTIONPR([](CKLayer *layer, int x, int y, NativePointer val) { layer->GetValue(x, y, val.Get()); }, (CKLayer *, int, int, NativePointer), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("CKLayer", "void SetValue(int x, int y, NativeBuffer@ val)", asFUNCTION(SetCKLayerValueBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("CKLayer", "void GetValue(int x, int y, NativeBuffer@ val)", asFUNCTION(GetCKLayerValueBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("CKLayer", "void SetValue(int x, int y, NativeBuffer@+ val)", asFUNCTION(SetCKLayerValueBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("CKLayer", "void GetValue(int x, int y, NativeBuffer@+ val)", asFUNCTION(GetCKLayerValueBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("CKLayer", "bool SetValue2(int x, int y, NativePointer val)", asFUNCTIONPR([](CKLayer *layer, int x, int y, NativePointer val) -> bool { return layer->SetValue2(x, y, val.Get()); }, (CKLayer *, int, int, NativePointer), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKLayer", "bool GetValue2(int x, int y, NativePointer val)", asFUNCTIONPR([](CKLayer *layer, int x, int y, NativePointer val) -> bool { return layer->GetValue2(x, y, val.Get()); }, (CKLayer *, int, int, NativePointer), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("CKLayer", "bool SetValue2(int x, int y, NativeBuffer@ val)", asFUNCTION(SetCKLayerValue2Buffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("CKLayer", "bool GetValue2(int x, int y, NativeBuffer@ val)", asFUNCTION(GetCKLayerValue2Buffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("CKLayer", "bool SetValue2(int x, int y, NativeBuffer@+ val)", asFUNCTION(SetCKLayerValue2Buffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("CKLayer", "bool GetValue2(int x, int y, NativeBuffer@+ val)", asFUNCTION(GetCKLayerValue2Buffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("CKLayer", "NativePointer GetSquareArray()", asFUNCTIONPR([](CKLayer *self) { return NativePointer(self->GetSquareArray()); }, (CKLayer *), NativePointer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKLayer", "void SetSquareArray(NativePointer sqArray)", asFUNCTIONPR([](CKLayer *self, NativePointer sqArray) { self->SetSquareArray(reinterpret_cast<CKSquare *>(sqArray.Get())); }, (CKLayer *, NativePointer), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("CKLayer", "bool SetSquareArray(NativeBuffer@ sqArray)", asFUNCTION(SetCKLayerSquareArrayBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("CKLayer", "bool SetSquareArray(NativeBuffer@+ sqArray)", asFUNCTION(SetCKLayerSquareArrayBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKLayer", "NativeBuffer@ CopySquareArray()", asFUNCTION(CopyCKLayerSquareArray), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("CKLayer", "void SetVisible(bool vis = true)", asFUNCTIONPR([](CKLayer *self, bool vis) { self->SetVisible(vis); }, (CKLayer *, bool), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
@@ -1810,7 +1818,7 @@ void RegisterCKObjectAnimation(asIScriptEngine *engine) {
     r = engine->RegisterObjectMethod("CKObjectAnimation", "bool EvaluateScale(float time, VxVector &out scl)", asFUNCTIONPR([](CKObjectAnimation *self, float time, VxVector &scl) -> bool { return self->EvaluateScale(time, scl); }, (CKObjectAnimation *, float, VxVector &), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKObjectAnimation", "bool EvaluateRotation(float time, VxQuaternion &out rot)", asFUNCTIONPR([](CKObjectAnimation *self, float time, VxQuaternion &rot) -> bool { return self->EvaluateRotation(time, rot); }, (CKObjectAnimation *, float, VxQuaternion &), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKObjectAnimation", "bool EvaluateScaleAxis(float time, VxQuaternion &out scaleAxis)", asFUNCTIONPR([](CKObjectAnimation *self, float time, VxQuaternion &scaleAxis) -> bool { return self->EvaluateScaleAxis(time, scaleAxis); }, (CKObjectAnimation *, float, VxQuaternion &), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("CKObjectAnimation", "bool EvaluateMorphTarget(float time, int vertexCount, NativeBuffer@ vertices, CKDWORD vStride, NativeBuffer@ normals = null)", asFUNCTION(EvaluateCKObjectAnimationMorphTarget), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("CKObjectAnimation", "bool EvaluateMorphTarget(float time, int vertexCount, NativeBuffer@+ vertices, CKDWORD vStride, NativeBuffer@+ normals = null)", asFUNCTION(EvaluateCKObjectAnimationMorphTarget), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKObjectAnimation", "bool EvaluateKeys(float step, VxQuaternion &out rot, VxVector &out pos, VxVector &out scale, VxQuaternion &out scaleRot = void)", asFUNCTIONPR([](CKObjectAnimation *self, float step, VxQuaternion *rot, VxVector *pos, VxVector *scale, VxQuaternion *scaleRot) -> bool { return self->EvaluateKeys(step, rot, pos, scale, scaleRot); }, (CKObjectAnimation *, float, VxQuaternion *, VxVector *, VxVector *, VxQuaternion *), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 
     // Info functions
@@ -2442,7 +2450,17 @@ static bool SetCKBitmapDataSlotImageFromBuffer(T *self, int slot, NativeBuffer *
         !ValidateCKBitmapDataBuffer(buffer, required, "CKBitmapData.SetSlotImage")) {
         return false;
     }
-    return self->SetSlotImage(slot, buffer->Data(), desc) != FALSE;
+    // Native SetSlotImage consumes and deletes the supplied pixel/palette
+    // allocations. Use the non-owning blit path for script-owned buffers.
+    if (!self || !self->CreateImage(desc.Width, desc.Height, 0, slot)) return false;
+    VxImageDescEx destination;
+    self->GetImageDesc(destination);
+    destination.Image = self->LockSurfacePtr(slot);
+    if (!destination.Image) return false;
+    VxImageDescEx source(desc);
+    source.Image = reinterpret_cast<XBYTE *>(buffer->Data());
+    VxDoBlit(source, destination);
+    return self->ReleaseSurfacePtr(slot) != FALSE;
 }
 
 template<typename T>
@@ -2524,7 +2542,7 @@ void RegisterCKBitmapDataMembers(asIScriptEngine *engine, const char *name) {
     r = engine->RegisterObjectMethod(name, "void SetAlphaForTransparentColor(const VxImageDescEx &in desc)", asMETHODPR(T, SetAlphaForTransparentColor, (const VxImageDescEx &), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod(name, "void SetBorderColorForClamp(const VxImageDescEx &in desc)", asMETHODPR(T, SetBorderColorForClamp, (const VxImageDescEx &), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod(name, "bool SetSlotImage(int slot, NativePointer buffer, const VxImageDescEx &in desc)", asFUNCTIONPR([](T *self, int slot, NativePointer buffer, VxImageDescEx &desc) -> bool { return self->SetSlotImage(slot, buffer.Get(), desc); }, (T *, int, NativePointer, VxImageDescEx &), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod(name, "bool SetSlotImage(int slot, NativeBuffer@ buffer, const VxImageDescEx &in desc)", asFUNCTION(SetCKBitmapDataSlotImageFromBuffer<T>), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod(name, "bool SetSlotImage(int slot, NativeBuffer@+ buffer, const VxImageDescEx &in desc)", asFUNCTION(SetCKBitmapDataSlotImageFromBuffer<T>), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 
     // r = engine->RegisterObjectMethod(name, "bool DumpToChunk(CKStateChunk@ chunk, CKContext@ context, CKFile@ file, NativeBuffer Identifiers)", asFUNCTIONPR([](T *self, CKStateChunk *chunk, CKContext *context, CKFile *file, NativeBuffer identifiers) -> bool { return self->DumpToChunk(chunk, context, file, identifiers); }, (T *, CKStateChunk *, CKContext *, CKFile *, NativeBuffer), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     // r = engine->RegisterObjectMethod(name, "bool ReadFromChunk(CKStateChunk@ chunk, CKContext@ context, CKFile@ file, NativeBuffer Identifiers)", asFUNCTIONPR([](T *self, CKStateChunk *chunk, CKContext *context, CKFile *file, NativeBuffer identifiers) -> bool { return self->ReadFromChunk(chunk, context, file, identifiers); }, (T *, CKStateChunk *, CKContext *, CKFile *, NativeBuffer), bool), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
@@ -2750,7 +2768,7 @@ static void RegisterCKMeshMembers(asIScriptEngine *engine, const char *name) {
     r = engine->RegisterObjectMethod(name, "NativePointer GetFaceNormalsPtr(NativePointer stride)", asFUNCTIONPR([](T *self, NativePointer stride) { return NativePointer(self->GetFaceNormalsPtr(reinterpret_cast<CKDWORD *>(stride.Get()))); }, (T *, NativePointer), NativePointer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod(name, "void SetFaceVertexIndex(int faceIndex, int vertex1, int vertex2, int vertex3)", asMETHODPR(T, SetFaceVertexIndex, (int, int, int, int), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod(name, "void SetFaceMaterial(NativePointer faceIndices, int faceCount, CKMaterial@ mat)", asFUNCTIONPR([](T *self, NativePointer faceIndices, int faceCount, CKMaterial *mat) { self->SetFaceMaterialEx(reinterpret_cast<int *>(faceIndices.Get()), faceCount, mat); }, (T *, NativePointer, int, CKMaterial *), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod(name, "void SetFaceMaterial(NativeBuffer@ faceIndices, int faceCount, CKMaterial@ mat)", asFUNCTION(SetCKMeshFaceMaterialBuffer<T>), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod(name, "void SetFaceMaterial(NativeBuffer@+ faceIndices, int faceCount, CKMaterial@ mat)", asFUNCTION(SetCKMeshFaceMaterialBuffer<T>), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod(name, "void SetFaceMaterial(int faceIndex, CKMaterial@ mat)", asMETHODPR(T, SetFaceMaterial, (int, CKMaterial *), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
 #if CKVERSION != 0x26052005
     r = engine->RegisterObjectMethod(name, "void SetFaceChannelMask(int faceIndex, CKWORD channelMask)", asMETHODPR(T, SetFaceChannelMask, (int, CKWORD), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
@@ -3530,7 +3548,7 @@ void RegisterCKWaveSound(asIScriptEngine *engine) {
     r = engine->RegisterObjectMethod("CKWaveSound", "void GetOrientation(VxVector &out dir, VxVector &out up)", asMETHODPR(CKWaveSound, GetOrientation, (VxVector &, VxVector &), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("CKWaveSound", "CKERROR WriteData(NativePointer buffer, int size)", asFUNCTION(WriteCKWaveSoundData), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod("CKWaveSound", "CKERROR WriteData(NativeBuffer@ buffer)", asFUNCTION(WriteCKWaveSoundNativeBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod("CKWaveSound", "CKERROR WriteData(NativeBuffer@+ buffer)", asFUNCTION(WriteCKWaveSoundNativeBuffer), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod("CKWaveSound", "CKERROR Lock(CKDWORD writeCursor, CKDWORD numBytes, NativePointer &out ptr1, CKDWORD &out bytes1, NativePointer &out ptr2, CKDWORD &out bytes2, CK_WAVESOUND_LOCKMODE flags)", asFUNCTION(LockCKWaveSound), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod("CKWaveSound", "CKERROR Unlock(NativePointer ptr1, CKDWORD bytes1, NativePointer ptr2, CKDWORD bytes2)", asFUNCTION(UnlockCKWaveSound), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
@@ -4169,8 +4187,8 @@ void RegisterCK3dEntityMembers(asIScriptEngine *engine, const char *name) {
     r = engine->RegisterObjectMethod(name, "void InverseTransform(VxVector &out dest, const VxVector&in src, CK3dEntity@ ref = null) const", asMETHODPR(T, InverseTransform, (VxVector *, const VxVector *, CK3dEntity *) const, void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod(name, "void TransformVector(VxVector &out dest, const VxVector&in src, CK3dEntity@ ref = null) const", asMETHODPR(T, TransformVector, (VxVector *, const VxVector *, CK3dEntity *) const, void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod(name, "void InverseTransformVector(VxVector &out dest, const VxVector &in src, CK3dEntity@ ref = null) const", asMETHODPR(T, InverseTransformVector, (VxVector *, const VxVector *, CK3dEntity *) const, void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod(name, "void TransformMany(NativeBuffer@ dest, NativeBuffer@ src, int count, CK3dEntity@ ref = null) const", asFUNCTIONPR(TransformManyCK3dEntity<T>, (const T *, NativeBuffer *, NativeBuffer *, int, CK3dEntity *), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterObjectMethod(name, "void InverseTransformMany(NativeBuffer@ dest, NativeBuffer@ src, int count, CK3dEntity@ ref = null) const", asFUNCTIONPR(InverseTransformManyCK3dEntity<T>, (const T *, NativeBuffer *, NativeBuffer *, int, CK3dEntity *), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod(name, "void TransformMany(NativeBuffer@+ dest, NativeBuffer@+ src, int count, CK3dEntity@ ref = null) const", asFUNCTIONPR(TransformManyCK3dEntity<T>, (const T *, NativeBuffer *, NativeBuffer *, int, CK3dEntity *), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterObjectMethod(name, "void InverseTransformMany(NativeBuffer@+ dest, NativeBuffer@+ src, int count, CK3dEntity@ ref = null) const", asFUNCTIONPR(InverseTransformManyCK3dEntity<T>, (const T *, NativeBuffer *, NativeBuffer *, int, CK3dEntity *), void), asCALL_CDECL_OBJFIRST); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterObjectMethod(name, "void ChangeReferential(CK3dEntity@ ref = null)", asMETHODPR(T, ChangeReferential, (CK3dEntity *), void), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
 
     r = engine->RegisterObjectMethod(name, "CKPlace@ GetReferencePlace() const", asMETHODPR(T, GetReferencePlace, () const, CKPlace *), asCALL_THISCALL); CKAS_CHECK_REGISTER(r);
