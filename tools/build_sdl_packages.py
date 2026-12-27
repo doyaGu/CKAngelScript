@@ -52,7 +52,17 @@ if target == "windows-arm64":
     if text.count(condition) != 1:
         raise RuntimeError("unexpected MSVC member pointer layout definition")
     config.write_text(text.replace(condition, "#if defined(_M_X64) || defined(_M_ARM64)\n\t\t#define MULTI_BASE_OFFSET"))
-    run("armasm64", "-o", src / "windows.obj", src / "as_callfunc_arm64_msvc.asm")
+    # The 2.39.0 float and double wrappers must pop their saved frame
+    # after the nested call. GetHFAReturnDouble receives the size in x2.
+    asm = src / "as_callfunc_arm64_msvc.asm"
+    text = asm.read_text()
+    pop = "ldp     fp, lr, [sp,#-0x10]!"
+    size = "sub     x9, x9, x1, lsr 1"
+    if text.count(pop) != 2 or text.count(size) != 1:
+        raise RuntimeError("unexpected Windows ARM64 assembly")
+    asm.write_text(text.replace(pop, "ldp     fp, lr, [sp],#0x10")
+                   .replace(size, "sub     x9, x9, x2, lsr 1"))
+    run("armasm64", "-o", src / "windows.obj", asm)
     project = src.parent / "projects/cmake/CMakeLists.txt"
     project.write_text(project.read_text().replace("if(MSVC AND CMAKE_CL_64)", """
 set(ARCHFLAGS windows)
