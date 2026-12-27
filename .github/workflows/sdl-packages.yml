@@ -1,0 +1,72 @@
+name: SDL release packages
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: JSON array of SDL runner keys
+        default: '["windows-x86","windows-arm64","linux-x64","linux-arm64","macos-x64","macos-arm64"]'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(inputs.targets) }}
+    runs-on: ${{ fromJSON('{"windows-x86":"windows-2022","windows-arm64":"windows-11-arm","linux-x64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm","macos-x64":"macos-15-intel","macos-arm64":"macos-15"}')[matrix.target] }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Match the modular engine used in Ballanced v0.3.0.
+      - uses: actions/checkout@v6
+        with:
+          repository: doyaGu/VxMath
+          ref: 97ec5e27650e1c5014d02b4c38b1c41ae5f79714
+          path: engine/VxMath
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: doyaGu/CK2
+          ref: 2ef96be4a4b370951fc3e9f23d4946cf67b00cb4
+          path: engine/CK2
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 0d00c0e99fee3f886dafef3e1f7b04e4f1dc110f
+          path: v0.7.0
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 17dc2b7c84c061c3744485223ba452093f8a9558
+          path: v0.7.1
+          submodules: recursive
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: ${{ matrix.target == 'windows-x86' && 'amd64_x86' || 'arm64' }}
+      - uses: libsdl-org/setup-sdl@afd98199e97f9c2aa739474be7e0886d149a5e47
+        id: sdl
+        with:
+          version: 3.4.22
+          build-type: Release
+          discriminator: ${{ matrix.target }}
+          install-linux-dependencies: true
+          cmake-generator: Ninja
+      - name: Build and verify both releases
+        env:
+          SDL_ROOT: ${{ steps.sdl.outputs.prefix }}
+        run: python3 tools/build_sdl_packages.py ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdl-${{ matrix.target }}
+          path: packages/*.zip
+          if-no-files-found: error
