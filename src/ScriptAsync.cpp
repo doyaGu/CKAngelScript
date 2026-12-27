@@ -708,10 +708,6 @@ bool ScriptAsyncStoredValue::CopyTo(void *address, int typeId, std::string &erro
     if (typeId & asTYPEID_OBJHANDLE) {
         void **out = static_cast<void **>(address);
         *out = nullptr;
-        if (!m_Object) {
-            return true;
-        }
-
         asITypeInfo *fromType = TypeInfoById(m_Engine, m_TypeId);
         asITypeInfo *toType = TypeInfoById(m_Engine, typeId);
         if (!fromType || !toType) {
@@ -723,7 +719,12 @@ bool ScriptAsyncStoredValue::CopyTo(void *address, int typeId, std::string &erro
 
         if (fromType == toType || m_TypeId == typeId) {
             *out = m_Object;
-            m_Engine->AddRefScriptObject(*out, toType);
+            if (*out) m_Engine->AddRefScriptObject(*out, toType);
+            return true;
+        }
+
+        if (!m_Object && (m_TypeId & asTYPEID_OBJHANDLE) &&
+            (fromType->DerivesFrom(toType) || fromType->Implements(toType))) {
             return true;
         }
 

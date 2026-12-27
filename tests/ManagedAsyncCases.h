@@ -29,6 +29,17 @@ constexpr ManagedAsyncCase kManagedCases[] = {
         }
         int Result() { return race.IsCompleted() ? 1 : 0; }
     )", 3},
+    {"AwaitWrongHandle", R"(
+        AsyncTask<void>@ reader;
+        int Number() { return 17; }
+        void Read() {
+            AsyncTask<int>@ task = Async::Spawn(AsyncIntFunc(Number));
+            array<int>@ output;
+            Await(@task, @output);
+        }
+        void Begin() { @reader = Async::Spawn(AsyncVoidFunc(Read)); }
+        int Result() { return reader.IsFailed() ? 1 : 0; }
+    )", 4},
     {"BeforeGate", R"(
         void Begin() { Async::Delay(1); }
     )", 0, false, true},
