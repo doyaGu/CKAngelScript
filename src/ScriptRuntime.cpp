@@ -813,11 +813,16 @@ void ScriptRuntime::Clear() {
     }
     m_Modules.clear();
     m_ModulesById.clear();
+    m_DeferredOperations.clear();
     m_Scanned = false;
     m_Paused = false;
 }
 
 bool ScriptRuntime::ReloadAll(std::string *error) {
+    if (m_CallbackDepth != 0) {
+        m_DeferredOperations.emplace_back([this] { ReloadAll(); });
+        return true;
+    }
     std::string discoveryError;
     ScriptRuntimeLoadPlan plan = Discover(discoveryError);
     if (!discoveryError.empty()) {
@@ -831,6 +836,13 @@ bool ScriptRuntime::ReloadAll(std::string *error) {
 }
 
 bool ScriptRuntime::Reload(const std::string &id, std::string *error) {
+    if (m_CallbackDepth != 0) {
+        m_DeferredOperations.emplace_back([this, id] {
+            std::string deferredError;
+            if (!Reload(id, &deferredError)) OutputDiagnostic(deferredError);
+        });
+        return true;
+    }
     EnsureScanned();
     std::string discoveryError;
     ScriptRuntimeLoadPlan plan = Discover(discoveryError);
@@ -883,10 +895,21 @@ bool ScriptRuntime::Reload(const std::string &id, std::string *error) {
 bool ScriptRuntime::Enable(const std::string &id, bool enabled, std::string *error) {
     EnsureScanned();
     Module *module = FindModule(id);
+    // OnLoad/Awake run before the candidate is published in m_ModulesById.
+    if (m_CallbackModule && m_CallbackModule->Meta.Id == ScriptRuntimeMetadata::SanitizeId(id)) {
+        module = m_CallbackModule;
+    }
     if (module) {
         module->InitialLifecycle.SetDesiredEnabled(enabled);
         module->Meta.Enabled = enabled;
         module->ContextMetadata = std::make_shared<ScriptRuntimeManifest>(module->Meta);
+        if (m_CallbackDepth != 0) {
+            m_DeferredOperations.emplace_back([this, id = module->Meta.Id, generation = module->Generation, enabled] {
+                Module *current = FindModule(id);
+                if (current && current->Generation == generation) Enable(id, enabled);
+            });
+            return true;
+        }
         if (!enabled) {
             DisableModule(*module);
         }
@@ -1009,13 +1032,14 @@ void ScriptRuntime::EnsureScanned() {
     if (m_Scanned) {
         return;
     }
+    // Loading invokes user callbacks, which can query or enable runtime entries.
+    m_Scanned = true;
     std::string error;
     ScriptRuntimeLoadPlan plan = Discover(error);
     if (!error.empty()) {
         OutputDiagnostic(error);
     }
     LoadDiscovered(plan, true);
-    m_Scanned = true;
 }
 
 ScriptRuntimeLoadPlan ScriptRuntime::Discover(std::string &error) const {
@@ -1893,6 +1917,15 @@ void ScriptRuntime::RebuildModuleIndex() {
 }
 
 void ScriptRuntime::FinalizePendingModules() {
+    if (asGetActiveContext()) {
+        return;
+    }
+    // New requests made by OnDisable/OnDestroy wait until the next boundary.
+    auto operations = std::move(m_DeferredOperations);
+    m_DeferredOperations.clear();
+    for (auto &operation : operations) {
+        operation();
+    }
     bool changed = false;
     for (auto it = m_Modules.begin(); it != m_Modules.end();) {
         Module *module = it->get();
@@ -1908,7 +1941,8 @@ void ScriptRuntime::FinalizePendingModules() {
             continue;
         }
         if (module->PendingReplacement && !module->InitialLifecycle.DestroyPending() && !module->ActiveCall) {
-            *it = std::move(module->PendingReplacement);
+            auto replacement = std::move(module->PendingReplacement);
+            *it = std::move(replacement);
             SubscribeStaticTopics(**it);
             changed = true;
             ++it;
@@ -2003,6 +2037,8 @@ ScriptRuntime::InvokeStatus ScriptRuntime::InvokeMessage(Module &module, const S
     ScriptInvocationSpec spec;
     spec.Label = "OnMessage";
     spec.AsyncOwnerId = module.AsyncOwnerId;
+    spec.BeforeExecute = [this, &module] { ++m_CallbackDepth; m_CallbackModule = &module; };
+    spec.AfterExecute = [this, previous = m_CallbackModule] { --m_CallbackDepth; m_CallbackModule = previous; };
     spec.Prepare = [&module](asIScriptContext *invocationContext) {
         int result = module.Object ? invocationContext->SetObject(module.Object) : asSUCCESS;
         if (result >= 0) {
@@ -2062,6 +2098,8 @@ ScriptRuntime::InvokeStatus ScriptRuntime::Invoke(Module &module, const char *na
     ScriptInvocationSpec spec;
     spec.Label = name;
     spec.AsyncOwnerId = module.AsyncOwnerId;
+    spec.BeforeExecute = [this, &module] { ++m_CallbackDepth; m_CallbackModule = &module; };
+    spec.AfterExecute = [this, previous = m_CallbackModule] { --m_CallbackDepth; m_CallbackModule = previous; };
     spec.Prepare = [&module, func](asIScriptContext *invocationContext) {
         int result = module.Object ? invocationContext->SetObject(module.Object) : asSUCCESS;
         if (result >= 0 && func->GetParamCount() > 0) {

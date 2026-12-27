@@ -216,6 +216,16 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
             if (seen == 0) { seen = 1; Async::Spawn(AsyncVoidFunc(Work)); throw("fault"); }
         }
     )AS");
+    fixture.Write("reg.disable", R"AS(
+        void Update(const ScriptContext &in ctx) { ++regressionDisabled; Runtime::Enable(ctx, ctx.Id(), false); }
+    )AS");
+    fixture.Write("reg.disableawake", R"AS(
+        void Awake(const ScriptContext &in ctx) { Runtime::Enable(ctx, ctx.Id(), false); }
+        void Update(const ScriptContext &in ctx) { ++regressionAwakeUpdates; }
+    )AS");
+    fixture.Write("reg.reload", R"AS(
+        void Update(const ScriptContext &in ctx) { if (regressionReloaded++ == 0) Runtime::Reload(ctx, ctx.Id()); }
+    )AS");
     auto runtime = [&](const char *id) -> asIScriptModule * {
         const std::string prefix = std::string("__CKASRuntime_") + id + "_";
         for (asUINT i = 0; i < engine->GetModuleCount(); ++i) {
@@ -228,8 +238,14 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
         auto *value = static_cast<int *>(global(runtime(id), "seen"));
         return value ? *value : -100;
     };
-    if (!require(tick() && tick() && seen("reg.a") == 3 && seen("reg.b") == 1 && seen("reg.fail") == 2,
-                 "Runtime request or failed-owner setup failed.")) return false;
+    if (!require(tick() && tick() && disabled == 1 && reloaded == 2 && awakeUpdates == 0 &&
+                 seen("reg.a") == 3 && seen("reg.b") == 1 && seen("reg.fail") == 2,
+                 "Self mutation, late reply, or initial runtime fixture failed.")) {
+        error += "disable=" + std::to_string(disabled) + " reload=" + std::to_string(reloaded) +
+                 " awakeUpdates=" + std::to_string(awakeUpdates) + " reply=" + std::to_string(seen("reg.a")) +
+                 " request=" + std::to_string(seen("reg.b")) + " work=" + std::to_string(seen("reg.fail"));
+        return false;
+    }
     host->OnCKReset();
     host->OnCKPostReset();
     for (int i = 0; i < 8; ++i) tick();
@@ -256,6 +272,10 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
                  execute(controller, "Snapshot", &result) && result == 1,
                  "Failed ReloadAll retired a live generation or invalidated a copied context.")) return false;
     fixture.Write("reg.pass", worker);
+    reloadAll = 1;
+    if (!require(tick() && tick() && reloadAll == 2 &&
+                 execute(controller, "Snapshot", &result) && result == 1,
+                 "Callback ReloadAll or retained context failed.")) return false;
     api.UnloadModule(manager, "RegressionController", nullptr);
     return error.empty();
 }

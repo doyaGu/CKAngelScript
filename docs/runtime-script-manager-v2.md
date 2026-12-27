@@ -1,6 +1,10 @@
 # Script Entry Manager v2
 
 Script entries are AngelScript modules discovered from Virtools data paths.
+`Runtime::Reload`, `ReloadAll`, and `Enable` requests made inside runtime
+lifecycle or message callbacks are applied after the callback returns, at the
+next host processing boundary. A successful return in that case means the request
+was queued; subsequent load errors are reported through runtime diagnostics.
 Copied `ScriptContext` values retain their metadata, phase, and state snapshots
 across reloads. Their `CKContext` must still be alive when calling host APIs.
 

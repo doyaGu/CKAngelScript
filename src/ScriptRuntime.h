@@ -2,6 +2,7 @@
 #define CK_SCRIPTRUNTIME_H
 
 #include <memory>
+#include <functional>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -224,6 +225,11 @@ private:
     std::uint64_t m_FrameIndex = 0;
     std::vector<std::unique_ptr<Module>> m_Modules;
     std::unordered_map<std::string, Module *> m_ModulesById;
+    // Script callbacks may request retirement of the very context executing them.
+    // Apply those requests only at a host boundary, outside all script stacks.
+    std::vector<std::function<void()>> m_DeferredOperations;
+    int m_CallbackDepth = 0;
+    Module *m_CallbackModule = nullptr;
 };
 
 void RegisterScriptRuntime(asIScriptEngine *engine);
