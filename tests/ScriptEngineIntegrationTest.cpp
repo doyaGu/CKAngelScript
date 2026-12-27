@@ -41,6 +41,7 @@ struct PublicApiSymbols {
     decltype(&CKGetAngelScript) GetAngelScript = nullptr;
     decltype(&CKAngelScriptLoadManagedModule) LoadManaged = nullptr;
     decltype(&CKAngelScriptLoadMappedManagedModule) LoadMapped = nullptr;
+    decltype(&CKAngelScriptArrayGetRefCount) ArrayRefs = nullptr;
     decltype(&CKAngelScriptConfigureManagedAsync) ConfigureManaged = nullptr;
     decltype(&CKAngelScriptReadAsyncOwner) OwnerStatus = nullptr;
     decltype(&CKAngelScriptBindAsyncOwner) BindOwner = nullptr;
@@ -124,6 +125,7 @@ struct PublicApiSymbols {
         CKAS_RESOLVE_SYMBOL(InitExecutionStepOptions, CKAngelScriptInitExecutionStepOptions)
         CKAS_RESOLVE_SYMBOL(LoadManaged, CKAngelScriptLoadManagedModule)
         CKAS_RESOLVE_SYMBOL(LoadMapped, CKAngelScriptLoadMappedManagedModule)
+        CKAS_RESOLVE_SYMBOL(ArrayRefs, CKAngelScriptArrayGetRefCount)
         CKAS_RESOLVE_SYMBOL(ConfigureManaged, CKAngelScriptConfigureManagedAsync)
         CKAS_RESOLVE_SYMBOL(OwnerStatus, CKAngelScriptReadAsyncOwner)
         CKAS_RESOLVE_SYMBOL(BindOwner, CKAngelScriptBindAsyncOwner)
@@ -240,6 +242,46 @@ bool RunManagedAsyncCases(CKContext *context, PublicApiSymbols &api, CKAngelScri
     for (const auto &test : kManagedCases) {
         if (!check(test)) error += std::string(" Managed case failed: ") + test.name;
     }
+
+    // The aggregate observes tasks, never the caller's array. Check the VM's
+    // reference immediately, including empty inputs and a pending shared child.
+    auto checkArray = [&] {
+        const char *name = "AggregateArray";
+        CKAS_AsyncOwnerHandle owner = 0;
+        if (!bind(name, R"(
+            array<AsyncTask<void>@>@ items = array<AsyncTask<void>@>();
+            void Populate() {
+                AsyncTask<void>@ child = Async::Delay(100);
+                items.insertLast(child);
+                items.insertLast(child);
+            }
+            void All() { Async::All(items); }
+            void Any() { Async::Any(items); }
+            void Race() { Async::Race(items); }
+        )", owner)) return false;
+        auto *mod = engine->GetModule(name);
+        int index = mod->GetGlobalVarIndexByName("items");
+        auto **slot = index < 0 ? nullptr : static_cast<void **>(mod->GetAddressOfGlobalVar(index));
+        // Complete any GC pass that temporarily holds an extra reference.
+        engine->GarbageCollect(asGC_FULL_CYCLE);
+        int expected = 0;
+        bool ok = slot && *slot && api.ArrayRefs(*slot, &expected) == CKAS_OK &&
+                  api.Gate(manager, owner, 123, TRUE) == CKAS_OK;
+        for (const char *op : {"All", "Any", "Race", "Populate", "All", "Any", "Race"}) {
+            int refs = 0;
+            if (!ok || execute(name, op) != asEXECUTION_FINISHED ||
+                engine->GarbageCollect(asGC_FULL_CYCLE) < 0 ||
+                api.ArrayRefs(*slot, &refs) != CKAS_OK || refs != expected) {
+                error += std::string(" Aggregate array reference mismatch after ") + op +
+                         ": expected " + std::to_string(expected) + ", got " + std::to_string(refs);
+                ok = false;
+                break;
+            }
+        }
+        ok = api.Gate(manager, owner, 123, FALSE) == CKAS_OK && ok;
+        return release(name, owner) && ok;
+    };
+    if (!checkArray()) return false;
 
     // X9: pass actual engine handles into a second module through the VM.
     // The host stays alive across both explicit cancellation and owner drain.

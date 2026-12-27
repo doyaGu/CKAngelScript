@@ -2401,13 +2401,14 @@ void RegisterScriptAsync(asIScriptEngine *engine) {
     engine->SetDefaultAccessMask(1u | CKAS_MANAGED_ACCESS_MASK);
     r = engine->RegisterGlobalFunction("void Create(?&in fn, ?&out task)", asFUNCTION(AsyncSpawnGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
 
-    r = engine->RegisterGlobalFunction("AsyncTask<void>@ All(array<AsyncTask<void>@>@ tasks)", asFUNCTION(AsyncAllVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    // The aggregate retains the child tasks. Return the input array reference to the VM.
+    r = engine->RegisterGlobalFunction("AsyncTask<void>@ All(array<AsyncTask<void>@>@+ tasks)", asFUNCTION(AsyncAllVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     // Use the out-parameter aggregate overloads for typed results. The direct typed-return
     // overloads can make AngelScript's overload resolver hang in the Virtools Player host.
     r = engine->RegisterGlobalFunction("void All(?&in tasks, ?&out task)", asFUNCTION(AsyncAllGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("AsyncTask<void>@ Race(array<AsyncTask<void>@>@ tasks)", asFUNCTION(AsyncRaceVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("AsyncTask<void>@ Race(array<AsyncTask<void>@>@+ tasks)", asFUNCTION(AsyncRaceVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void Race(?&in tasks, ?&out task)", asFUNCTION(AsyncRaceGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
-    r = engine->RegisterGlobalFunction("AsyncTask<void>@ Any(array<AsyncTask<void>@>@ tasks)", asFUNCTION(AsyncAnyVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
+    r = engine->RegisterGlobalFunction("AsyncTask<void>@ Any(array<AsyncTask<void>@>@+ tasks)", asFUNCTION(AsyncAnyVoid), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("void Any(?&in tasks, ?&out task)", asFUNCTION(AsyncAnyGeneric), asCALL_GENERIC); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<void>@ Wait(BBTask@+ task)", asFUNCTION(AsyncWaitBBTask), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
     r = engine->RegisterGlobalFunction("AsyncTask<void>@ Wait(GraphTask@+ task)", asFUNCTION(AsyncWaitGraphTask), asCALL_CDECL); CKAS_CHECK_REGISTER(r);
