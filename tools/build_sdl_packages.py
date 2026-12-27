@@ -25,8 +25,27 @@ with zipfile.ZipFile(archive) as z:
 
 opts = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
         "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"]
-run("cmake", "-S", "dep/dyncall-1.4", "-B", "dc", *opts, f"-DCMAKE_INSTALL_PREFIX={prefix}")
-run("cmake", "--build", "dc", "--target", "install", "-j", "3")
+dc_opts = opts
+if target == "windows-arm64":
+    # DynCall selects its Windows assembler via CMAKE_GENERATOR_PLATFORM.
+    dc_opts = ["-G", "Visual Studio 17 2022", "-A", "ARM64", *opts[2:]]
+    # The upstream 2.39.0 CMake project only wires up GNU and Apple ARM64
+    # assemblers. Select the shipped Windows implementation for MSVC.
+    run("curl", "-fLsS", "--retry", "3", "-o", "as.zip",
+        "https://www.angelcode.com/angelscript/sdk/files/angelscript_2.39.0.zip")
+    if hashlib.sha256(Path("as.zip").read_bytes()).hexdigest() != "f029bea4e52c360c750d3a805b80f9317d177241fadbc8f93845e38355d11287":
+        raise RuntimeError("unexpected AngelScript archive")
+    with zipfile.ZipFile("as.zip") as z:
+        z.extractall()
+    src = Path("sdk/angelscript/source")
+    run("armasm64", "-o", src / "windows.obj", src / "as_callfunc_arm64_msvc.asm")
+    project = src.parent / "projects/cmake/CMakeLists.txt"
+    project.write_text(project.read_text().replace("if(MSVC AND CMAKE_CL_64)", """
+set(ARCHFLAGS windows)
+list(APPEND ANGELSCRIPT_SOURCE ../../source/as_callfunc_arm64.cpp ../../source/windows.obj)
+if(FALSE)"""))
+run("cmake", "-S", "dep/dyncall-1.4", "-B", "dc", *dc_opts, f"-DCMAKE_INSTALL_PREFIX={prefix}")
+run("cmake", "--build", "dc", "--config", "Release", "--target", "install", "-j", "3")
 Path("engine/CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.25)
 project(ReleaseTests LANGUAGES C CXX)
 enable_testing()
@@ -37,10 +56,11 @@ add_subdirectory("${PLUGIN}" plugin)
 """)
 for version in ["0.7.0", "0.7.1"]:
     plugin = Path("v" + version).resolve()
+    sdk = Path("sdk").resolve() if target == "windows-arm64" else plugin / "deps/angelscript"
     build = Path("build-" + version)
     run("cmake", "-S", "engine", "-B", build, *opts, f"-DPLUGIN={plugin.as_posix()}",
         "-DCKAS_ENABLE_DYNCALL=ON", "-DCKAS_BUILD_SELF_TESTS=ON", "-DCKAS_RUNTIME=sdl",
-        f"-DCKAS_ANGELSCRIPT_ROOT={plugin.as_posix()}/deps/angelscript",
+        f"-DCKAS_ANGELSCRIPT_ROOT={sdk.as_posix()}",
         f"-DCMAKE_PREFIX_PATH={prefix.as_posix()};{os.environ['SDL_ROOT']}")
     run("cmake", "--build", build, "--target", "CKAngelScriptCoreTests", "CKAngelScriptEngineTests", "-j", "3")
     out = Path("packages")
