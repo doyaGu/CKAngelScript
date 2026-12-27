@@ -1501,7 +1501,7 @@ bool ScriptAsyncTaskBase::AdvanceFirst(bool successOnly, bool deferTies) {
         if (!managed) break;
     }
     if (!winner) {
-        if (!successOnly || pending) {
+        if (pending) {
             SetState(ScriptAsyncTaskState::Running);
         } else if (managed && std::all_of(m_Children.begin(), m_Children.end(),
                                          [](auto *child) { return child && child->IsCancelled(); })) {

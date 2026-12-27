@@ -11,6 +11,24 @@ struct ManagedAsyncCase {
 };
 
 constexpr ManagedAsyncCase kManagedCases[] = {
+    {"NullRace", R"(
+        AsyncTask<void>@ race, waiter;
+        void Wait() { Await(race); }
+        void Begin() {
+            array<AsyncTask<void>@> children(2);
+            @race = Async::Race(children);
+            @waiter = Async::Spawn(AsyncVoidFunc(Wait));
+        }
+        int Result() { return race.IsFailed() && waiter.IsFailed() ? 1 : 0; }
+    )", 3},
+    {"MixedNullRace", R"(
+        AsyncTask<void>@ race;
+        void Begin() {
+            array<AsyncTask<void>@> children = {null, Async::Delay(1)};
+            @race = Async::Race(children);
+        }
+        int Result() { return race.IsCompleted() ? 1 : 0; }
+    )", 3},
     {"BeforeGate", R"(
         void Begin() { Async::Delay(1); }
     )", 0, false, true},
