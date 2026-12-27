@@ -26,6 +26,24 @@ inline CKAngelScript *ToPublicHandle(ScriptManager *manager) {
 
 namespace ScriptApiSupport {
 
+// Staging modules validate code without running user initializers. The final
+// committed module uses the host's original initialization policy.
+class SuppressGlobalInitialization {
+public:
+    explicit SuppressGlobalInitialization(asIScriptEngine *engine)
+        : m_Engine(engine), m_Previous(engine->GetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD)) {
+        m_Engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, false);
+    }
+    ~SuppressGlobalInitialization() {
+        m_Engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, m_Previous);
+    }
+    SuppressGlobalInitialization(const SuppressGlobalInitialization &) = delete;
+    SuppressGlobalInitialization &operator=(const SuppressGlobalInitialization &) = delete;
+private:
+    asIScriptEngine *m_Engine;
+    asPWORD m_Previous;
+};
+
 inline bool IsNonEmpty(const char *value) {
     return value && value[0] != '\0';
 }

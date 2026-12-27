@@ -69,6 +69,7 @@ std::shared_ptr<CachedScript> ScriptModuleReplacer::BuildTransientModule(
     }
 
     diagnosticsStore.BeginScriptMessageCapture();
+    ScriptApiSupport::SuppressGlobalInitialization staging(manager.GetScriptEngine());
     const bool built = script->Build(manager.GetScriptEngine());
     diagnostics = diagnosticsStore.EndScriptMessageCapture(messages);
     if (!built) {

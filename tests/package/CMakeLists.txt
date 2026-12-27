@@ -31,13 +31,18 @@ foreach(target Api8 Api9 Exports)
     target_include_directories(${target} PRIVATE "${SDK}/include" "${repo}/src")
     target_link_libraries(${target} PRIVATE CK2 VxMath)
     add_test(NAME Package.${target} COMMAND ${target} "${plugin}")
+    set(consumer_tests Package.${target})
+    if(target STREQUAL "Api9")
+        add_test(NAME Package.Regressions COMMAND ${target} "${plugin}" --regressions)
+        list(APPEND consumer_tests Package.Regressions)
+    endif()
     foreach(dir IN LISTS engine_dirs)
-        set_property(TEST Package.${target} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+        set_property(TEST ${consumer_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:${dir}")
     endforeach()
-    set_property(TEST Package.${target} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+    set_property(TEST ${consumer_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:${SDK}/BuildingBlocks")
     if(CKAS_RUNTIME STREQUAL "virtools")
-        set_property(TEST Package.${target} PROPERTY ENVIRONMENT "CKAS_DISABLE_CK2_PROTOTYPE_HOOK=1")
+        set_property(TEST ${consumer_tests} PROPERTY ENVIRONMENT "CKAS_DISABLE_CK2_PROTOTYPE_HOOK=1")
     endif()
 endforeach()

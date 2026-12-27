@@ -150,6 +150,7 @@ CKAS_STATUS ScriptModuleBytecodeStore::Load(LoadContext &context,
     asIScriptModule *candidateModule = nullptr;
     bool loaded = false;
     {
+        ScriptApiSupport::SuppressGlobalInitialization staging(context.Manager.GetScriptEngine());
         ScriptApiSupport::CallbackDepthScope callbackScope(context.PublicCallbackDepth);
         ScriptApiSupport::CallbackDepthScope bytecodeCallbackScope(context.BytecodeCallbackDepth);
         loaded = ScriptModuleBytecode::LoadModuleByteCode(context.Manager.GetScriptEngine(),

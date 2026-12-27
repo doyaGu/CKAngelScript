@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -15,6 +16,7 @@
 #include "CKAngelScript.h"
 #include "CKPluginManager.h"
 #include "ScriptObjectIdentity.h"
+#include "ScriptObjectRef.h"
 #include "ManagedAsyncCases.h"
 
 namespace {
@@ -153,6 +155,8 @@ struct PublicApiSymbols {
         return true;
     }
 };
+
+#include "ReviewRegressionTests.h"
 
 CKBehaviorContext MakeBehaviorContext(CKContext *, CKBehavior *);
 bool SetComponentStringInput(CKBehavior *, int, const char *, std::string &);
@@ -1382,6 +1386,8 @@ int Fail(const char *message, CKERROR error = CK_OK) {
 } // namespace
 
 int main(int argc, char **argv) {
+    const bool regressions = argc == 3 && std::strcmp(argv[2], "--regressions") == 0;
+    if (regressions) --argc;
 #ifdef _WIN32
     const bool checkLog = argc == 3 && std::strcmp(argv[2], "--unicode-log") == 0;
     std::filesystem::path logPath;
@@ -1474,6 +1480,18 @@ int main(int argc, char **argv) {
         return Fail("Could not create the reset probe level.");
     }
     context->SetCurrentLevel(level);
+    if (regressions) {
+        PublicApiSymbols api;
+        std::string detail;
+        bool ok = api.Resolve(argv[1], detail);
+        auto *scriptManager = ok ? api.GetAngelScript(context) : nullptr;
+        asIScriptEngine *engine = nullptr;
+        if (scriptManager) api.BorrowEngine(scriptManager, &engine, nullptr);
+        ok = engine && RunReviewRegressions(context, api, scriptManager, engine, detail);
+        CKCloseContext(context);
+        CKShutdown();
+        return ok ? 0 : Fail(detail.empty() ? "Regression setup failed." : detail.c_str());
+    }
     probe->ResetProbeId = level->GetID();
     if (context->GetCurrentLevel() != level) {
         CKCloseContext(context);
