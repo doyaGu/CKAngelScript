@@ -1,6 +1,9 @@
 # Script Entry Manager v2
 
 Script entries are AngelScript modules discovered from Virtools data paths.
+Copied `ScriptContext` values retain their metadata, phase, and state snapshots
+across reloads. Their `CKContext` must still be alive when calling host APIs.
+
 Entries have a host:
 
 - `[runtime]` is a long-lived `ScriptContext` service with runtime lifecycle

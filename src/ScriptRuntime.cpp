@@ -99,7 +99,7 @@ bool ScriptEntryValidateOnly() {
 BehaviorGraph *RuntimeBehaviorGraphByRoot(const ScriptContext &ctx, const std::string &rootBehaviorName);
 
 ScriptContext MakeRuntimeContext(CKContext *context,
-                                        const ScriptRuntimeManifest &metadata,
+                                        const std::shared_ptr<const ScriptRuntimeManifest> &metadata,
                                         const char *phase,
                                         const char *state,
                                         int generation,
@@ -107,20 +107,13 @@ ScriptContext MakeRuntimeContext(CKContext *context,
                                         float deltaTime,
                                         float timeSeconds) {
     return ScriptContext(context,
-                                &metadata,
+                                metadata,
                                 phase,
                                 state,
                                 generation,
                                 frameIndex,
                                 deltaTime,
                                 timeSeconds);
-}
-
-ScriptContext MakeRuntimeContext(CKContext *context,
-                                        const ScriptRuntimeManifest &metadata,
-                                        float deltaTime,
-                                        float timeSeconds) {
-    return MakeRuntimeContext(context, metadata, "", "", 0, 0, deltaTime, timeSeconds);
 }
 
 int LifecycleIndexByName(const char *name) {
@@ -350,6 +343,7 @@ CScriptArray *RuntimeOptionalDependencies(const ScriptContext &ctx, const std::s
 
 struct ScriptRuntime::Module {
     ScriptRuntimeManifest Meta;
+    std::shared_ptr<const ScriptRuntimeManifest> ContextMetadata;
     std::string ModuleName;
     std::string MessageTarget;
     int Generation = 0;
@@ -524,8 +518,19 @@ ScriptContext::ScriptContext(CKContext *context,
                              std::uint64_t frameIndex,
                              float deltaTime,
                              float timeSeconds)
+    : ScriptContext(context, metadata ? std::make_shared<ScriptRuntimeManifest>(*metadata) : nullptr,
+                    phase, state, generation, frameIndex, deltaTime, timeSeconds) {}
+
+ScriptContext::ScriptContext(CKContext *context,
+                             std::shared_ptr<const ScriptRuntimeManifest> metadata,
+                             const char *phase,
+                             const char *state,
+                             int generation,
+                             std::uint64_t frameIndex,
+                             float deltaTime,
+                             float timeSeconds)
     : m_Context(context),
-      m_Metadata(metadata),
+      m_Metadata(std::move(metadata)),
       m_Phase(phase ? phase : ""),
       m_State(state ? state : ""),
       m_Generation(generation),
@@ -574,11 +579,11 @@ std::string ScriptContext::Target() const {
 }
 
 std::string ScriptContext::Phase() const {
-    return m_Phase ? m_Phase : "";
+    return m_Phase;
 }
 
 std::string ScriptContext::State() const {
-    return m_State ? m_State : "";
+    return m_State;
 }
 
 int ScriptContext::Generation() const {
@@ -664,7 +669,7 @@ void ScriptRuntime::PostProcess() {
             continue;
         }
         ScriptContext ctx = MakeRuntimeContext(context,
-                                                                             module->Meta,
+                                                                             module->ContextMetadata,
                                                                              "OnPostProcess",
                                                                              ModuleState(*module),
                                                                              module->Generation,
@@ -688,7 +693,7 @@ void ScriptRuntime::PostLoad() {
             continue;
         }
         ScriptContext ctx = MakeRuntimeContext(context,
-                                                                             module->Meta,
+                                                                             module->ContextMetadata,
                                                                              "OnPostLoad",
                                                                              ModuleState(*module),
                                                                              module->Generation,
@@ -710,7 +715,7 @@ void ScriptRuntime::OnReset() {
         CancelActiveInvocation(*module);
         module->InitialLifecycle.RequestReset();
         ScriptContext ctx = MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
-                                                                             module->Meta,
+                                                                             module->ContextMetadata,
                                                                              "OnReset",
                                                                              ModuleState(*module),
                                                                              module->Generation,
@@ -740,7 +745,7 @@ void ScriptRuntime::OnPause() {
             continue;
         }
         ScriptContext ctx = MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
-                                                                             module->Meta,
+                                                                             module->ContextMetadata,
                                                                              "OnPause",
                                                                              ModuleState(*module),
                                                                              module->Generation,
@@ -767,7 +772,7 @@ void ScriptRuntime::OnResume() {
             continue;
         }
         ScriptContext ctx = MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
-                                                                             module->Meta,
+                                                                             module->ContextMetadata,
                                                                              "OnResume",
                                                                              ModuleState(*module),
                                                                              module->Generation,
@@ -878,6 +883,7 @@ bool ScriptRuntime::Enable(const std::string &id, bool enabled, std::string *err
     if (module) {
         module->InitialLifecycle.SetDesiredEnabled(enabled);
         module->Meta.Enabled = enabled;
+        module->ContextMetadata = std::make_shared<ScriptRuntimeManifest>(module->Meta);
         if (!enabled) {
             DisableModule(*module);
         }
@@ -978,7 +984,7 @@ bool ScriptRuntime::DeliverMessage(const std::string &id, const ScriptMessage &m
         return false;
     }
     ScriptContext ctx = MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
-                                                                         module->Meta,
+                                                                         module->ContextMetadata,
                                                                          "OnMessage",
                                                                          ModuleState(*module),
                                                                          module->Generation,
@@ -1306,6 +1312,7 @@ bool ScriptRuntime::LoadModule(const ScriptRuntimeManifest &metadata, std::uniqu
 
     std::unique_ptr<Module> loaded = std::make_unique<Module>();
     loaded->Meta = metadata;
+    loaded->ContextMetadata = std::make_shared<ScriptRuntimeManifest>(metadata);
     loaded->MessageTarget = ScriptMessageBus::RuntimeTarget(metadata.Id);
     loaded->ModuleName = moduleName;
     loaded->Generation = generation;
@@ -1529,7 +1536,7 @@ bool ScriptRuntime::DestroyModule(Module &module, bool hard) {
                 const char *name = disablePhase ? "OnDisable" : "OnDestroy";
                 const ScriptContext ctx = MakeRuntimeContext(
                     m_Manager ? m_Manager->GetCKContext() : nullptr,
-                    module.Meta,
+                    module.ContextMetadata,
                     name,
                     ModuleState(module),
                     module.Generation,
@@ -1603,7 +1610,7 @@ bool ScriptRuntime::DisableModule(Module &module) {
         return true;
     }
     ScriptContext ctx = MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
-                                                                         module.Meta,
+                                                                         module.ContextMetadata,
                                                                          "OnDisable",
                                                                          ModuleState(module),
                                                                          module.Generation,
@@ -1635,7 +1642,7 @@ bool ScriptRuntime::PauseModule(Module &module, const ScriptContext &context) {
             const char *name = disablePhase ? "OnDisable" : "OnPause";
             const ScriptContext phaseContext = disablePhase
                 ? MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
-                                     module.Meta,
+                                     module.ContextMetadata,
                                      name,
                                      ModuleState(module),
                                      module.Generation,
@@ -1681,7 +1688,7 @@ bool ScriptRuntime::ResumeModule(Module &module, const ScriptContext &context) {
 
     if (!module.EnableCalled) {
         ScriptContext enableContext = MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
-                                                         module.Meta,
+                                                         module.ContextMetadata,
                                                          "OnEnable",
                                                          ModuleState(module),
                                                          module.Generation,
@@ -1747,7 +1754,7 @@ ScriptRuntime::InvokeStatus ScriptRuntime::AdvanceInitialLifecycle(
 
             const ScriptContext context = MakeRuntimeContext(
                 m_Manager ? m_Manager->GetCKContext() : nullptr,
-                module.Meta,
+                module.ContextMetadata,
                 name,
                 stateOverride ? stateOverride : ModuleState(module),
                 module.Generation,
@@ -1913,7 +1920,7 @@ void ScriptRuntime::UpdateModule(Module &module, float deltaTime, float timeSeco
     }
     auto makeContext = [&](const char *phase) {
         return MakeRuntimeContext(m_Manager ? m_Manager->GetCKContext() : nullptr,
-                                                        module.Meta,
+                                                        module.ContextMetadata,
                                                         phase ? phase : "",
                                                         ModuleState(module),
                                                         module.Generation,

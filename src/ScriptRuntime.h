@@ -105,6 +105,14 @@ public:
                   std::uint64_t frameIndex,
                   float deltaTime,
                   float timeSeconds);
+    ScriptContext(CKContext *context,
+                  std::shared_ptr<const ScriptRuntimeManifest> metadata,
+                  const char *phase,
+                  const char *state,
+                  int generation,
+                  std::uint64_t frameIndex,
+                  float deltaTime,
+                  float timeSeconds);
 
     CKContext *Context() const;
     float DeltaTime() const;
@@ -128,9 +136,9 @@ public:
 
 private:
     CKContext *m_Context = nullptr;
-    const ScriptRuntimeManifest *m_Metadata = nullptr;
-    const char *m_Phase = "";
-    const char *m_State = "";
+    std::shared_ptr<const ScriptRuntimeManifest> m_Metadata;
+    std::string m_Phase;
+    std::string m_State;
     int m_Generation = 0;
     std::uint64_t m_FrameIndex = 0;
     float m_DeltaTime = 0.0f;

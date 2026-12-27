@@ -229,5 +229,18 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
     int payloadRefs = 0;
     if (!require(payloadSlot && api.ArrayRefs(*payloadSlot, &payloadRefs) == CKAS_OK && payloadRefs == 1,
                  "Successful Publish retained the original payload after delivery.")) return false;
+    if (!load("RegressionController", R"AS(
+        ScriptContext saved;
+        void Set(const ScriptContext &in value) { saved = value; }
+        int Reload() { return Runtime::ReloadAll(saved) ? 1 : 0; }
+        int Snapshot() { return saved.Id() == "reg.a" && saved.Phase() == "Update" ? 1 : 0; }
+    )AS")) return false;
+    auto *controller = engine->GetModule("RegressionController");
+    if (!execute(controller, "Set", nullptr, global(runtime("reg.a"), "stored"))) return false;
+    int result = -1;
+    if (!require(execute(controller, "Reload", &result) && result == 1 &&
+                 execute(controller, "Snapshot", &result) && result == 1,
+                 "Reload invalidated a copied context.")) return false;
+    api.UnloadModule(manager, "RegressionController", nullptr);
     return error.empty();
 }
