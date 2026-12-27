@@ -262,9 +262,6 @@ jobs:
               throw "Missing verified archive for $target"
             }
           }
-          # Preserve the historical x86 asset name for existing downloaders.
-          Copy-Item -LiteralPath "$env:PACKAGE_DIR/CKAngelScript-$version-virtools-windows-x86.zip" `
-            -Destination "$env:PACKAGE_DIR/CKAngelScript-$env:GITHUB_REF_NAME-Release.zip"
           Compress-Archive -Path "${{ github.workspace }}\artifacts\debug\*" -DestinationPath "${{ env.PACKAGE_DIR }}\CKAngelScript-${{ github.ref_name }}-Debug.zip" -Force
 
       - name: Upload release package artifact

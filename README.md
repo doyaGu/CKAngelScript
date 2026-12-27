@@ -35,10 +35,10 @@ python tools/verify_release_package.py $build packages
 The verifier installs to a fresh directory, creates a ZIP and tests the
 extracted SDK. It links the public imports and runs the API 9 and API 8 engine
 consumers. The API 8 fixture uses the original header and test source with
-only its version check widened. The packages are named
-`CKAngelScript-0.7.0-virtools-windows-x86.zip` and
-`CKAngelScript-0.7.0-sdl-windows-x64.zip`. The historical Release filename
-remains an alias for the verified x86 archive.
+only its version check widened. Download the archive matching the engine, operating system and architecture:
+`CKAngelScript-<version>-<runtime>-<os>-<arch>.zip`. Use the library and
+headers from the same archive. For the additional SDL targets of 0.7.0 and
+0.7.1, see the manual SDL release packages workflow.
 
 ## Documentation Map
 
