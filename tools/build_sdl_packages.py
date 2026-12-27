@@ -91,7 +91,15 @@ def build_package():
     if binary.resolve().as_posix() not in text:
         raise RuntimeError("test binary path not found")
     tests.write_text(text.replace(binary.resolve().as_posix(), installed.resolve().as_posix()))
-    run("ctest", "--test-dir", build, "-R", "^CKAngelScript[.]", "--no-tests=error", "--output-on-failure")
+    log = build.resolve() / "ckas-engine.log"
+    os.environ["CKAS_LOG_PATH"] = str(log)
+    try:
+        run("ctest", "--test-dir", build, "-R", "^CKAngelScript[.]", "--no-tests=error", "--output-on-failure")
+    except subprocess.CalledProcessError:
+        for report in (log, *build.rglob("CKAS-*.log")):
+            if report.exists():
+                print(report.read_text(errors="replace")[-6000:])
+        raise
     print(filename, hashlib.sha256((out / filename).read_bytes()).hexdigest())
 
 
