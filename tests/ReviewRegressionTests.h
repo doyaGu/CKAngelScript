@@ -132,5 +132,102 @@ bool RunReviewRegressions(CKContext *context, PublicApiSymbols &api,
     }
     api.UnloadModule(manager, "RegressionBindings", nullptr);
 
+    // A dedicated, temporary scan root keeps this test independent of user data.
+    struct Fixture {
+        std::filesystem::path root = std::filesystem::current_path() /
+            ("runtime-regression-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::string previous;
+        bool hadPrevious = false;
+        static void Set(const char *value) {
+#ifdef _WIN32
+            _putenv_s("CKAS_SCRIPT_ROOTS", value ? value : "");
+#else
+            if (value) setenv("CKAS_SCRIPT_ROOTS", value, 1); else unsetenv("CKAS_SCRIPT_ROOTS");
+#endif
+        }
+        Fixture() {
+            if (const char *old = std::getenv("CKAS_SCRIPT_ROOTS")) { previous = old; hadPrevious = true; }
+            std::filesystem::create_directories(root / "Scripts");
+            Set(root.string().c_str());
+        }
+        ~Fixture() {
+            Set(hadPrevious ? previous.c_str() : nullptr);
+            std::error_code ignored;
+            std::filesystem::remove_all(root, ignored);
+        }
+        void Write(const std::string &id, const char *code) {
+            auto folder = root / "Scripts" / id;
+            std::filesystem::create_directories(folder);
+            std::ofstream(folder / "script.as") << "[runtime id=\"" << id << "\" entry=\"runtime.as\"]";
+            std::ofstream(folder / "runtime.as") << code;
+        }
+    } fixture;
+    static int disabled = 0, reloaded = 0, reloadAll = 0, awakeUpdates = 0;
+    disabled = reloaded = reloadAll = awakeUpdates = 0;
+    engine->RegisterGlobalProperty("int regressionDisabled", &disabled);
+    engine->RegisterGlobalProperty("int regressionReloaded", &reloaded);
+    engine->RegisterGlobalProperty("int regressionReloadAll", &reloadAll);
+    engine->RegisterGlobalProperty("int regressionAwakeUpdates", &awakeUpdates);
+    fixture.Write("reg.a", R"AS(
+        ScriptContext stored;
+        ScriptMessage request;
+        bool pending;
+        int seen;
+        void OnMessage(const ScriptMessage &in msg, const ScriptContext &in ctx) { request = msg; pending = true; }
+        void Update(const ScriptContext &in ctx) {
+            stored = ctx;
+            if (pending) { pending = false; seen = Message::Reply(ctx, request, null) ? 2 : 3; }
+            if (regressionReloadAll == 1) { regressionReloadAll = 2; Runtime::ReloadAll(ctx); }
+        }
+    )AS");
+    fixture.Write("reg.b", R"AS(
+        AsyncTask<dictionary@>@ request;
+        int seen;
+        void Update(const ScriptContext &in ctx) {
+            if (request is null) {
+                @request = Message::Request(ctx, Message::Runtime("reg.a"), "request", null, 0);
+                seen = request.Cancel() ? 1 : -1;
+            } else if (!request.IsCancelled()) seen = -2;
+        }
+    )AS");
+    const char *worker = R"AS(
+        int seen;
+        void Work() { seen = 2; Await(Async::Delay(4)); seen = 3; }
+        void Update(const ScriptContext &in ctx) {
+            if (seen == 0) { seen = 1; Async::Spawn(AsyncVoidFunc(Work)); }
+        }
+    )AS";
+    fixture.Write("reg.pass", worker);
+    fixture.Write("reg.payload", R"AS(
+        array<int>@ probe = array<int>();
+        int seen;
+        void Update(const ScriptContext &in ctx) {
+            if (seen++ < 2) {
+                dictionary payload;
+                payload.set("probe", @probe);
+                Message::Publish(ctx, "no-subscribers", payload);
+            }
+        }
+    )AS");
+    auto runtime = [&](const char *id) -> asIScriptModule * {
+        const std::string prefix = std::string("__CKASRuntime_") + id + "_";
+        for (asUINT i = 0; i < engine->GetModuleCount(); ++i) {
+            auto *module = engine->GetModuleByIndex(i);
+            if (std::string(module->GetName()).find(prefix) == 0) return module;
+        }
+        return nullptr;
+    };
+    auto seen = [&](const char *id) {
+        auto *value = static_cast<int *>(global(runtime(id), "seen"));
+        return value ? *value : -100;
+    };
+    if (!require(tick() && tick() && seen("reg.a") == 3 && seen("reg.b") == 1,
+                 "Cancelled request accepted a late reply.")) return false;
+    for (int i = 0; i < 8; ++i) tick();
+    engine->GarbageCollect(asGC_FULL_CYCLE);
+    auto *payloadSlot = static_cast<void **>(global(runtime("reg.payload"), "probe"));
+    int payloadRefs = 0;
+    if (!require(payloadSlot && api.ArrayRefs(*payloadSlot, &payloadRefs) == CKAS_OK && payloadRefs == 1,
+                 "Successful Publish retained the original payload after delivery.")) return false;
     return error.empty();
 }

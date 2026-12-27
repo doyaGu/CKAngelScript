@@ -210,6 +210,7 @@ private:
     std::unordered_map<std::string, SubscriptionSet> m_Subscriptions;
     std::unordered_map<std::string, TopicTargets> m_TopicSubscriptions;
     std::unordered_map<std::uint64_t, PendingRequest> m_PendingRequests;
+    std::vector<std::uint64_t> m_FinishedRequests;
     std::unordered_map<std::string, std::unordered_set<std::uint64_t>> m_PendingByTarget;
     std::priority_queue<TimeoutEntry, std::vector<TimeoutEntry>, std::greater<TimeoutEntry>> m_Timeouts;
     ScriptMessageBusPerfStats m_PerfStats;

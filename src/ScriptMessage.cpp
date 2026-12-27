@@ -566,6 +566,7 @@ ScriptAsyncTaskBase *ScriptMessageBus::Request(const std::string &source,
         ? m_FrameIndex + static_cast<std::uint64_t>(timeoutFrames)
         : 0;
     m_PendingRequests[message.Id()] = pending;
+    task->SetTerminalCallback([this, id = message.Id()] { m_FinishedRequests.push_back(id); });
     IndexPendingRequest(message.Id(), pending);
     if (pending.DueFrame > 0) {
         m_Timeouts.push(TimeoutEntry{pending.DueFrame, message.Id()});
@@ -590,6 +591,13 @@ bool ScriptMessageBus::Reply(const std::string &source, const ScriptMessage &req
     }
     if (request.m_Target.Text != source) {
         error = "Only the request target can reply.";
+        return false;
+    }
+    if (it->second.Task->IsDone()) {
+        UnindexPendingRequest(it->first, it->second);
+        ReleasePending(it->second);
+        m_PendingRequests.erase(it);
+        error = "Message request is no longer pending.";
         return false;
     }
     CScriptDictionary *copy = ClonePayload(payload);
@@ -711,6 +719,17 @@ void ScriptMessageBus::Tick() {
         return;
     }
     ++m_FrameIndex;
+    // Retire cancelled requests, including requests without a timeout, without
+    // scanning every pending request or mutating the bus from a task callback.
+    for (auto id : m_FinishedRequests) {
+        auto it = m_PendingRequests.find(id);
+        if (it != m_PendingRequests.end()) {
+            UnindexPendingRequest(it->first, it->second);
+            ReleasePending(it->second);
+            m_PendingRequests.erase(it);
+        }
+    }
+    m_FinishedRequests.clear();
     while (!m_Timeouts.empty() && m_Timeouts.top().DueFrame <= m_FrameIndex) {
         const TimeoutEntry entry = m_Timeouts.top();
         m_Timeouts.pop();
@@ -920,6 +939,7 @@ void ScriptMessageBus::ClearPendingRequests(const std::string &error) {
         ReleasePending(entry.second);
     }
     m_PendingRequests.clear();
+    m_FinishedRequests.clear();
     m_PendingByTarget.clear();
     m_Timeouts = {};
 }
@@ -962,6 +982,7 @@ void ScriptMessageBus::UnindexPendingRequest(std::uint64_t id, const PendingRequ
 
 void ScriptMessageBus::ReleasePending(PendingRequest &pending) {
     if (pending.Task) {
+        pending.Task->SetTerminalCallback({});
         pending.Task->Release();
         pending.Task = nullptr;
     }

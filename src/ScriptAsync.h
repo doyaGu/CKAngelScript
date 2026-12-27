@@ -2,6 +2,7 @@
 #define CK_SCRIPTASYNC_H
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -119,6 +120,8 @@ public:
     void CompleteFromAddress(void *address, int typeId);
     void CompleteWithArray(int arrayTypeId, void *arrayHandle);
     void Fail(const std::string &error);
+    // Host notification only; must not release the task or reenter script.
+    void SetTerminalCallback(std::function<void()> callback) { m_TerminalCallback = std::move(callback); }
 
 private:
     friend class ScriptAsyncScheduler;
@@ -156,6 +159,7 @@ private:
     int m_SubTypeId = asTYPEID_VOID;
     ScriptAsyncStoredValue m_Result;
     std::string m_Error;
+    std::function<void()> m_TerminalCallback;
 
     unsigned long long m_TaskNumber = 0;
     unsigned long long m_CompletionRound = 0;

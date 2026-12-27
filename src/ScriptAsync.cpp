@@ -1181,6 +1181,10 @@ bool ScriptAsyncTaskBase::CopyResultTo(void *address, int typeId, std::string &e
 }
 
 bool ScriptAsyncTaskBase::CopyResultFrom(const ScriptAsyncTaskBase *other, std::string &error) {
+    if (IsDone()) {
+        error = "Async task is already terminal.";
+        return false;
+    }
     if (!other || !other->IsCompleted()) {
         error = "Async task result source is not completed.";
         return false;
@@ -1194,12 +1198,14 @@ bool ScriptAsyncTaskBase::CopyResultFrom(const ScriptAsyncTaskBase *other, std::
 }
 
 void ScriptAsyncTaskBase::CompleteVoid() {
+    if (IsDone()) return;
     ReleaseResult();
     m_Result.Store(m_Engine, nullptr, asTYPEID_VOID);
     SetState(ScriptAsyncTaskState::Completed);
 }
 
 void ScriptAsyncTaskBase::CompleteFromAddress(void *address, int typeId) {
+    if (IsDone()) return;
     ReleaseResult();
     m_Result.Store(m_Engine, address, typeId);
     SetState(ScriptAsyncTaskState::Completed);
@@ -1219,8 +1225,12 @@ void ScriptAsyncTaskBase::Fail(const std::string &error) {
 }
 
 void ScriptAsyncTaskBase::SetState(ScriptAsyncTaskState state) {
+    if (IsDone()) return;
     m_State = state;
     if (IsDone()) {
+        auto callback = std::move(m_TerminalCallback);
+        m_TerminalCallback = {};
+        if (callback) callback();
         if (m_Scheduler && m_Scheduler->HasManagedOwner(m_OwnerId))
             m_CompletionRound = m_Scheduler->ManagedRound();
         // Cancel() can run on this task's own VM stack. Keep its context and
